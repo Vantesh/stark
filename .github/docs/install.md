@@ -60,6 +60,8 @@ type `ERASE` to continue or press **Enter** to cancel.
 Keep the LUKS passphrase. You’ll need it to unlock the drive.
 After the build, set passwords for `root` and your account, then reboot.
 
+Use `--verbose` for details. If installation fails, press `l` to view the log.
+
 ## First boot
 
 Boot from the installed drive with Secure Boot **off**.

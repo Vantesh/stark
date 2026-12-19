@@ -2,6 +2,7 @@ import json
 import os
 import shlex
 import subprocess
+import sys
 from importlib.machinery import SourceFileLoader
 from pathlib import Path
 from types import ModuleType
@@ -428,15 +429,20 @@ def shadow(tmp_path):
     return shadow
 
 
-def test_credentials(installer, tmp_path, shadow, monkeypatch):
+def test_credentials(installer, tmp_path, shadow, monkeypatch, capsys):
+    prompts = []
     hashes = iter(["$6$salt$first", "$6$salt$second"])
 
     def passwd(args, **kwargs):
+        prompts.append(capsys.readouterr().out)
         account = args[-1].split()[1]
         shadow.write_text(shadow.read_text().replace(f"{account}:!", f"{account}:{next(hashes)}"))
 
     monkeypatch.setattr(subprocess, "run", passwd)
     installer.seed.credentials(tmp_path, "alice")
+    admin, login = prompts
+    assert "Administrator password (root)" in admin
+    assert "Login password (alice)" in login
     assert shadow.read_text().splitlines() == [
         "root:$6$salt$first:::::::",
         "alice:$6$salt$second:::::::",
@@ -488,3 +494,33 @@ def test_persisted_identity_must_pass_boot_checks(installer, tmp_path):
     shadow.symlink_to("passwd")
     with pytest.raises(SystemExit, match="unsafe etc/shadow"):
         seed.validate_identity(tmp_path)
+
+
+def test_private_diagnostics(installer, monkeypatch, tmp_path, capsys):
+    ui = installer.ui
+    monkeypatch.setattr(ui, "verbose", True)
+    monkeypatch.setattr(ui.tempfile, "tempdir", str(tmp_path))
+    for i in range(150):
+        ui.note(f"event {i}")
+    script = tmp_path / "seed.py"
+    script.write_text("import sys\nsys.exit('No space left: token=' + sys.argv[1])\n")
+    with pytest.raises(subprocess.CalledProcessError) as failure:
+        ui.run(sys.executable, script, "private-value")
+    ui.failure(failure.value)
+    log = next(tmp_path.glob("*/install.log"))
+    text = log.read_text()
+    assert log.stat().st_mode & 0o777 == 0o600
+    assert len(text.splitlines()) <= 128 and "event 149" in text
+    assert "Out of space" in text and "seed.py (exit 1)" in text
+    captured = capsys.readouterr()
+    assert "private-value" not in text + captured.out + captured.err
+
+
+def test_native_progress(installer, monkeypatch):
+    ui = installer.ui
+    monkeypatch.setattr(ui, "progress", "")
+    activities = {}
+    ui.nix_progress(b'@nix {"action":"start","type":104,"id":42}', activities)
+    ui.nix_progress(b'@nix {"action":"result","type":105,"id":42,"fields":[3,8,1,0]}', activities)
+    ui.nix_progress(b"@nix truncated", activities)
+    assert ui.progress.strip() == "builds 3/8"

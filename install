@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Perform a fresh install from a NixOS live system."""
+"""Install Stark from a NixOS live system."""
 
 import argparse
 import json
@@ -14,7 +14,7 @@ import tempfile
 from contextlib import contextmanager
 from pathlib import Path
 
-from installer import seed
+from installer import seed, ui
 
 NIX = ("nix", "--extra-experimental-features", "nix-command flakes")
 GIB = 1024**3
@@ -26,8 +26,7 @@ DISK_IDS = Path("/dev/disk/by-id")
 TARGET = Path("/run/stark-install")
 
 
-def run(*args):
-    subprocess.run(args, check=True)
+run = ui.run
 
 
 def check_install_prerequisites():
@@ -121,7 +120,7 @@ def create_host(host):
             (directory / name).unlink(missing_ok=True)
         directory.rmdir()
         raise
-    print(f"Saved {directory}. To retry, use ./install --host {host}.")
+    ui.done(f"Saved {directory}")
     return host
 
 
@@ -179,13 +178,15 @@ def choose_disk():
         try:
             identity = check_target(disk)
         except (ValueError, subprocess.CalledProcessError) as error:
-            print(f"Skipping {disk}: {error}", file=sys.stderr)
+            print(f"Skipping {disk}: {ui.explain(error)}", file=sys.stderr)
             continue
         candidates.append((disk, identity))
         print(f"{len(candidates)}. {describe_disk(disk, identity)}")
     if not candidates:
         raise ValueError("No eligible whole drives with a persistent ID.")
-    selection = input("Choose the drive to erase (number): ")
+    selection = input("Choose the drive (number, q to cancel): ")
+    if selection.lower() == "q":
+        raise ValueError("Installation cancelled.")
     if not re.fullmatch("[0-9]+", selection) or not 1 <= int(selection) <= len(candidates):
         raise ValueError("Invalid drive selection.")
     return candidates[int(selection) - 1]
@@ -220,6 +221,8 @@ def prepare_tools(plan, source, nix_config, build_link):
         nix_config,
         "nix",
         "build",
+        "--log-format",
+        "internal-json",
         "--out-link",
         build_link,
         plan["prepare"],
@@ -246,12 +249,24 @@ def confirm_target(host, disk, identity, plan, source, nix_config, build_link):
     labels = plan["labels"].values()
     check_fresh_names()
     recheck_target(disk, identity, minimum, labels)
-    print("Preparing Disko before erasing the disk...", flush=True)
-    prepare_tools(plan, source, nix_config, build_link)
-    print(f"This will erase the entire disk:\n{host}: {describe_disk(disk, identity)}")
-    print(f"EFI: {esp} GiB; encrypted swap: {swap} GiB; remaining space goes to Btrfs.")
+    with ui.stage("Prepare Disko tools"):
+        prepare_tools(plan, source, nix_config, build_link)
+    ui.heading("Fresh installation")
+    ui.fields(
+        Host=host,
+        Drive=disk,
+        Model=identity["model"] or "unknown",
+        Serial=identity["serial"] or "unknown",
+        Size=f"{identity['size'] / GIB:.1f} GiB",
+        EFI=f"{esp} GiB",
+        Swap=f"{swap} GiB encrypted",
+        Btrfs="remaining space",
+    )
+    print(ui.style("  Pending: encryption, system build, accounts, checkout"))
+    print(ui.style("This will erase the entire disk.", "1;33"))
     if input(f"Type ERASE to erase {disk}: ") != "ERASE":
         raise ValueError("Installation cancelled.")
+    ui.note("Recheck drive identity, signatures and conflicting labels")
     check_install_prerequisites()
     check_fresh_names()
     recheck_target(disk, identity, minimum, labels)
@@ -259,6 +274,7 @@ def confirm_target(host, disk, identity, plan, source, nix_config, build_link):
 
 @contextmanager
 def checkout_archive(host_dir):
+    ui.note("Prepare local main checkout")
     with tempfile.TemporaryDirectory() as temporary:
         checkout = Path(temporary) / "checkout"
         run(
@@ -316,8 +332,8 @@ mv -T --update=none-fail -- "$stage" stark
     command = "PATH=/nix/var/nix/profiles/system/sw/bin " + shlex.join(
         ["runuser", "-u", user, "--", "bash", "-c", script]
     )
-    args = ["sudo", "nixos-enter", "--root", target, "-c", command]
-    with subprocess.Popen(args, stdin=subprocess.PIPE) as extract:
+    args = ["sudo", "nixos-enter", "--silent", "--root", target, "-c", command]
+    with subprocess.Popen(args, stdin=subprocess.PIPE, stderr=subprocess.DEVNULL) as extract:
         assert extract.stdin is not None
         with tarfile.open(fileobj=extract.stdin, mode="w|") as files:
             for path in checkout.iterdir():
@@ -332,6 +348,7 @@ def evaluate(source, host, disk):
             raise ValueError(f"Missing {required} on main. Update main before installing.")
     profile = f"{source}#nixosConfigurations.{host}"
     ram = ram_gib()
+    ui.note(f"Detected {ram} GiB RAM (rounded up)")
     apply = f'import {source}/installer/target.nix "{disk}" "{TARGET}" {ram}'
     return json.loads(seed.output(*NIX, "eval", "--json", profile, "--apply", apply))
 
@@ -342,7 +359,8 @@ def install(host, disk, identity):
         checkout_archive(host_dir) as (source, checkout, generated),
         tempfile.TemporaryDirectory() as temp,
     ):
-        plan = evaluate(source, host, disk)
+        with ui.stage("Evaluate host configuration"):
+            plan = evaluate(source, host, disk)
         user = seed.login_name(plan["user"])
         nix_config = "\n".join(
             [
@@ -353,14 +371,18 @@ def install(host, disk, identity):
         )
         confirm_target(host, disk, identity, plan, source, nix_config, Path(temp) / "result")
         prepare_storage(identity, plan)
-        print("Building and installing the system on the target disk...", flush=True)
-        install_system(TARGET, plan, nix_config)
-        seed_system(TARGET, plan, source, user)
-        deliver_checkout(TARGET, user, checkout)
-        print("The checkout of main is in ~/Projects/stark.")
+        with ui.stage("Build and install on the SSD"):
+            install_system(TARGET, plan, nix_config)
+        with ui.stage("Accounts and persistence", animate=False):
+            ui.note("Verify installed persistence manifest")
+            seed_system(TARGET, plan, source, user)
+        with ui.stage("Deliver checkout"):
+            deliver_checkout(TARGET, user, checkout)
+        ui.heading(f"Installation complete  {ui.elapsed()}")
+        ui.fields(Host=host, Login=user, Checkout="~/Projects/stark")
         if generated:
             print(f"{host_dir}/ is staged in the installed checkout. Commit it when ready.")
-        print("Installation complete. Reboot when ready.")
+        print("Remove the USB when restarting. Reboot when ready: sudo reboot")
 
 
 def check_ancestry(device, types, label, identity):
@@ -388,11 +410,14 @@ def verify_mounts(target, identity, labels):
 
 
 def prepare_storage(identity, plan):
-    print(f"Mounting the target at {TARGET}...", flush=True)
+    ui.heading("Encrypt and mount")
+    print("  LUKS disk passphrase - enter twice. Keep it for unlocking this drive.")
     run("sudo", "mkdir", "-m", "0700", TARGET)
     try:
         run("sudo", plan["script"], "--yes-wipe-all-disks")
+        ui.note("Verify mounts, encrypted pool and active swap")
         verify_mounts(TARGET, identity, plan["labels"])
+        ui.done("Storage ready, swap active")
     except (Exception, KeyboardInterrupt):
         # rmdir only succeeds if Disko left an empty, unmounted directory.
         subprocess.run(["sudo", "rmdir", TARGET], check=False, stderr=subprocess.DEVNULL)
@@ -404,6 +429,7 @@ def prepare_storage(identity, plan):
 
 
 def install_system(target, plan, nix_config):
+    ui.note("Copy evaluated recipe to target store")
     tmp = target / "nix"
     config = f"{nix_config}\nbuild-dir = {tmp}\nmin-free = 0"
     env = ("sudo", "env", f"TMPDIR={tmp}", config)
@@ -413,6 +439,8 @@ def install_system(target, plan, nix_config):
         *env,
         "nix",
         "copy",
+        "--log-format",
+        "internal-json",
         "--from",
         "auto",
         "--no-check-sigs",
@@ -420,12 +448,15 @@ def install_system(target, plan, nix_config):
         target,
         drv,
     )
+    ui.note("Install system and bootloader using target store")
     with tempfile.NamedTemporaryFile(mode="w", suffix=".nix") as expression:
         expression.write(f"{{ config.system.build.toplevel = import {drv}; }}")
         expression.flush()
         run(
             *env,
             "nixos-install",
+            "--log-format",
+            "internal-json",
             "--root",
             target,
             "--file",
@@ -465,10 +496,11 @@ def parse_args():
     hosts = saved_hosts()
     parser = argparse.ArgumentParser(
         description=__doc__,
-        epilog=f"Every install asks which drive to erase. Saved hosts: {', '.join(hosts) or 'none'}.",
+        epilog=f"Saved hosts: {', '.join(hosts) or 'none'}.",
         allow_abbrev=False,
     )
     parser.add_argument("--host", help="hostname to install")
+    parser.add_argument("--verbose", action="store_true", help="show diagnostic events and timing")
     parser.add_argument("--new", action="store_true", help="generate a new host before installing")
     args = parser.parse_args()
     if args.new or args.host in hosts:
@@ -485,28 +517,51 @@ def parse_args():
 def main():
     os.chdir(ROOT)
     args = parse_args()
+    ui.verbose = args.verbose
+    ui.heading("Stark  /  Install")
+    host = args.host if args.host is not None else input("New hostname: ")
+    if args.host:
+        ui.fields(Host=host)
+    ui.heading("Prerequisites")
     check_install_prerequisites()
     diff = ["git", "diff", "--quiet", "refs/heads/main", "--", "install", "installer"]
-    if subprocess.run(diff, check=False).returncode:
+    if subprocess.run(diff, stderr=subprocess.PIPE, check=False).returncode:
         raise ValueError(
             "The installer must match local main. Commit the configuration together first."
         )
     if subprocess.run(["sudo", "-v"], check=False).returncode:
         raise ValueError("sudo authentication failed. Check your password and sudo access.")
+    ui.done("UEFI, configuration and sudo")
     if args.new:
-        host = create_host(args.host if args.host is not None else input("New hostname: "))
-    else:
-        host = args.host
+        ui.heading("New host")
+        host = create_host(host)
+    ui.heading("Select drive")
     disk, identity = choose_disk()
     install(host, disk, identity)
 
 
-if __name__ == "__main__":
+def cli():
     try:
-        main()
+        try:
+            main()
+        except ValueError as error:
+            if str(error) == "Installation cancelled.":
+                sys.exit("Installation cancelled. Drive unchanged.")
+            ui.failure(error)
+            sys.exit(1)
+        except (
+            KeyError,
+            IndexError,
+            TypeError,
+            OSError,
+            subprocess.SubprocessError,
+            tarfile.TarError,
+        ) as error:
+            ui.failure(error)
+            sys.exit(1)
     except (EOFError, KeyboardInterrupt):
-        sys.exit("Installation interrupted.")
-    except subprocess.CalledProcessError as error:
-        sys.exit(f"{error.cmd[0]} failed (exit {error.returncode})")
-    except (ValueError, KeyError, OSError) as error:
-        sys.exit(str(error))
+        sys.exit(f"\nStopped: {ui.current}  {ui.elapsed()}")
+
+
+if __name__ == "__main__":
+    cli()

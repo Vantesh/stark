@@ -5,6 +5,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 import tempfile
 import uuid
 from pathlib import Path
@@ -15,7 +16,7 @@ SWAP_DEVICE = Path("/dev/pool/swap")
 
 
 def output(*args):
-    return subprocess.check_output(args, text=True).strip()
+    return subprocess.check_output(args, text=True, stderr=subprocess.PIPE).strip()
 
 
 def login_name(value):
@@ -30,7 +31,7 @@ def login_name(value):
 
 def require(ok, reason):
     if not ok:
-        raise SystemExit(reason)
+        raise SystemExit(f"@stark {reason}")
 
 
 def mount_source(path, filesystem, fsroot):
@@ -144,8 +145,13 @@ def credentials(root, user):
     entries = shadow_entries(shadow, accounts)
     for account in accounts:
         if not entries[account][1].startswith("$"):
-            print(f"Set password for {account}:", flush=True)
-            subprocess.run(["nixos-enter", "--root", root, "-c", f"passwd {account}"], check=True)
+            role = "Administrator" if account == "root" else "Login"
+            print(f"\n  {role} password ({account}) - enter twice", flush=True)
+            subprocess.run(
+                ["nixos-enter", "--silent", "--root", root, "-c", f"passwd {account}"],
+                check=True,
+                stderr=sys.stdout,
+            )
             entries = shadow_entries(shadow, accounts)
             require(entries[account][1].startswith("$"), "Missing password after passwd")
 
@@ -205,7 +211,7 @@ def copy_state(root, persist, directories, required):
             dst.mkdir(mode=directories[name])
 
 
-if __name__ == "__main__":
+def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("user", type=login_name)
     parser.add_argument("target", type=Path)
@@ -223,3 +229,16 @@ if __name__ == "__main__":
             output("umount", tmp)
     finally:
         os.rmdir(tmp)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (KeyboardInterrupt, EOFError):
+        raise SystemExit("Account setup interrupted.") from None
+    except subprocess.CalledProcessError as error:
+        raise SystemExit(f"@stark {error.cmd[0]} failed (exit {error.returncode})") from None
+    except OSError as error:
+        raise SystemExit(f"@stark Account setup: {error.strerror}") from None
+    except ValueError:
+        raise SystemExit("@stark Invalid account, mount or persistence data.") from None
