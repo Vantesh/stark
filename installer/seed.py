@@ -53,7 +53,7 @@ def check_target_mounts(target):
     return check_pool_mount(target / "nix", "/@nix")
 
 
-def check_account(root, user):
+def check_home(root, user):
     home = root / "home" / user
     entries = [line.split(":") for line in (root / "etc/passwd").read_text().splitlines()]
     (account,) = [row for row in entries if row[0] == user]
@@ -66,15 +66,35 @@ def check_account(root, user):
         and home.stat().st_uid == uid,
         "Wrong home",
     )
-    shadow = root / "etc/shadow"
-    info = shadow.lstat()
+
+
+def shadow_entries(path, accounts):
+    require(path.resolve() == path and path.is_file(), "Unsafe shadow path")
+    info = path.stat()
     require(
-        info.st_uid == 0 and f"{info.st_mode & 0o7777:o}" in STATE["shadowModes"], "Unsafe shadow"
+        info.st_uid == os.geteuid() and f"{info.st_mode & 0o7777:o}" in STATE["shadowModes"],
+        "Unsafe shadow owner or permissions",
     )
-    require(
-        any(line.startswith(user + ":$") for line in shadow.read_text().splitlines()),
-        "Missing password",
-    )
+    entries = {}
+    for line in path.read_text().splitlines():
+        fields = line.split(":")
+        require(len(fields) == 9 and fields[0] not in entries, "Invalid shadow entry")
+        entries[fields[0]] = fields
+    require(entries.keys() >= set(accounts), "Incomplete password database")
+    for account in accounts:
+        password = entries[account][1]
+        if password.startswith("$"):
+            require(re.fullmatch(r"\$[^$\s]+(?:\$[^$\s]+){2,}", password), "Invalid password hash")
+    return entries
+
+
+def check_files(root, names):
+    for name in names:
+        path = root / relative_directory(name)
+        require(
+            path.resolve() == path and path.is_file() and path.stat().st_size,
+            f"Missing or unsafe {name}",
+        )
 
 
 def state_paths(root):
@@ -86,12 +106,7 @@ def state_paths(root):
         required.remove("etc/machine-id")
     optional = STATE["optionalMutable"] + STATE["optionalPersistent"]
     required.extend(name for name in optional if (root / name).exists())
-    for name in required:
-        path = root / name
-        require(
-            path.resolve() == path and path.is_file() and path.stat().st_size,
-            f"Missing or unsafe {name}",
-        )
+    check_files(root, required)
     return required
 
 
@@ -112,7 +127,7 @@ def relative_directory(name):
 
 
 def persistence_directories(manifest):
-    directories = json.loads(manifest.read_text())
+    directories = json.loads(manifest)
     if not isinstance(directories, dict) or not directories:
         raise ValueError("Missing persistence directories")
     modes = {}
@@ -123,6 +138,18 @@ def persistence_directories(manifest):
     return modes
 
 
+def credentials(root, user):
+    shadow = root / "etc/shadow"
+    accounts = ("root", user)
+    entries = shadow_entries(shadow, accounts)
+    for account in accounts:
+        if not entries[account][1].startswith("$"):
+            print(f"Set password for {account}:", flush=True)
+            subprocess.run(["nixos-enter", "--root", root, "-c", f"passwd {account}"], check=True)
+            entries = shadow_entries(shadow, accounts)
+            require(entries[account][1].startswith("$"), "Missing password after passwd")
+
+
 def seed(root, top, user, manifest):
     check_pool_mount(top, "/")
     persist = top / "@persist"
@@ -130,13 +157,14 @@ def seed(root, top, user, manifest):
     for path in (persist, tmp):
         require(path.resolve() == path and not any(path.iterdir()), f"Collision: {path}")
         output("btrfs", "subvolume", "show", path)
-    check_account(root, user)
+    persist.chmod(0o700)
+    check_home(root, user)
+    credentials(root, user)
     required = state_paths(root)
     directories = persistence_directories(manifest)
     for name in [*directories, "var/tmp"]:
         path = root / name
         require(path.resolve() == path and (not path.exists() or path.is_dir()), f"Unsafe /{name}")
-    print("Seed @persist and @tmp:", *directories, *required, sep="\n")
     old_tmp = root / "var/tmp"
     if old_tmp.exists():
         output("cp", "-a", "--", f"{old_tmp}/.", tmp)
@@ -149,10 +177,22 @@ def seed(root, top, user, manifest):
         (persist / "etc/machine-id").write_text(uuid.uuid4().hex + "\n")
         required.append("etc/machine-id")
     (persist / ".required").write_text("\n".join(required) + "\n")
+    validate_identity(persist)
+
+
+def validate_identity(persist):
+    required = (persist / ".required").read_bytes()
+    require(required.endswith(b"\n"), "Truncated .required")
+    paths = set(required[:-1].decode().split("\n"))
+    mandatory = set(STATE["requiredMutable"] + STATE["requiredPersistent"])
+    allowed = mandatory.union(STATE["optionalMutable"], STATE["optionalPersistent"])
+    require(mandatory <= paths <= allowed, "Invalid .required file list")
+    check_files(persist, paths)
+    mid = (persist / "etc/machine-id").read_bytes().rstrip(b"\n")
+    require(re.fullmatch(b"[0-9a-f]{32}", mid), "Invalid persistent machine ID")
 
 
 def copy_state(root, persist, directories, required):
-    persist.chmod(0o700)
     for name in [*directories, *required]:
         src = root / name
         dst = persist / name
@@ -169,8 +209,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("user", type=login_name)
     parser.add_argument("target", type=Path)
-    parser.add_argument("manifest", type=Path)
+    parser.add_argument("manifest")
     args = parser.parse_args()
+    require(os.geteuid() == 0, "Account setup requires root")
     device = check_target_mounts(args.target)
     require("crypt" in output("lsblk", "-snro", "TYPE", device).split(), "Expected encrypted pool")
     tmp = tempfile.mkdtemp(dir="/run")

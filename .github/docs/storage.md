@@ -1,5 +1,10 @@
 # Storage
 
+## During installation
+
+After formatting, `nixos-install` uses the selected drive for the Nix store
+and temporary build files.
+
 ## What survives a reboot
 
 Stark starts with a fresh root filesystem on each boot. The following

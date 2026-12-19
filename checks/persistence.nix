@@ -118,7 +118,7 @@ pkgs.testers.runNixOSTest {
       mkdir -p etc home nix var/lib/{systemd,sbctl/keys}
       mount -o subvol=@home ${device} home
       mount -o subvol=@nix ${device} nix
-      echo alice:First-fixture42 | chpasswd
+      printf '%s\n' alice:First-fixture42 root:First-fixture42 | chpasswd
       cp -p /etc/{machine-id,passwd,group,shadow,subuid,subgid} etc/
       cp -a /var/lib/nixos var/lib/
       cp -a /home/alice home/
@@ -135,7 +135,7 @@ pkgs.testers.runNixOSTest {
       done
       mkdir -m 1777 tmp var/tmp
       touch etc/seed tmp/seed var/tmp/seed nix/marker
-      python3 ${../installer}/seed.py alice /target /etc/stark/persistence.json
+      python3 ${../installer}/seed.py alice /target "$(cat /etc/stark/persistence.json)"
       cmp etc/shadow /pool/@persist/etc/shadow
       grep -Fx etc/shadow /pool/@persist/.required
       test ! -e /pool/@persist/var/lib/systemd/random-seed

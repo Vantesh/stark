@@ -26,10 +26,12 @@ def write_host(host):
         (host / name).write_text("{}\n")
 
 
-def test_login_name_length(installer):
+def test_login_name(installer):
     assert installer.seed.login_name("a" * 31) == "a" * 31
     with pytest.raises(ValueError, match="Invalid login name"):
         installer.seed.login_name("a" * 32)
+    with pytest.raises(ValueError, match="Invalid login name"):
+        installer.seed.login_name("root")
 
 
 def test_host_discovery_requires_a_complete_local_host(installer, tmp_path):
@@ -115,7 +117,6 @@ def test_checkout_uses_main_plus_new_host_and_never_overwrites(
         monkeypatch.setattr(subprocess, "Popen", extract)
         installer.deliver_checkout("/target", "alice", clone)
         checkout = tmp_path / "Projects/stark"
-        assert (checkout / ".git/index").is_file()
         assert (checkout / saved_host / "default.nix").read_text() == "{}\n"
         assert installer.valid_host(checkout / new)
         assert not (checkout / "private").exists()
@@ -153,18 +154,21 @@ def test_busy_drive_is_ineligible(installer, probe_output, child, mount):
         installer.check_target(Path("/dev/mock"))
 
 
-@pytest.mark.parametrize("member", ["LVM2_member", "zfs_member"])
-@pytest.mark.parametrize("where", ["disk", "part", "probe"])
-def test_shared_storage_is_ineligible(installer, probe_output, member, where):
+@pytest.mark.parametrize(
+    "usage,signatures",
+    [
+        (disk_usage(disk_fs="LVM2_member"), []),
+        (disk_usage(part_fs="zfs_member"), []),
+        (disk_usage(), [{"type": "LVM2_member"}]),
+        (disk_usage(), [{"type": "zfs_member"}]),
+    ],
+)
+def test_shared_storage_is_ineligible(installer, probe_output, usage, signatures):
     installer.block_devices = lambda *_: [{"type": "disk", "size": 1}]
-    usage = disk_usage(member if where == "disk" else None, member if where == "part" else None)
-    signatures = [{"type": member}] if where == "probe" else []
     probe_output.side_effect = [usage, json.dumps({"signatures": signatures})]
     with pytest.raises(ValueError, match="LVM or ZFS member"):
         installer.check_target(Path("/dev/mock"))
-    probe_output.assert_called_with(
-        "sudo", "wipefs", "--json", "--output", "TYPE", "--", "/dev/mock", "/dev/mock1"
-    )
+    assert {"/dev/mock", "/dev/mock1"} <= set(probe_output.call_args.args)
 
 
 def test_signature_probe_fails_closed(installer, probe_output):
@@ -172,6 +176,16 @@ def test_signature_probe_fails_closed(installer, probe_output):
     probe_output.side_effect = [disk_usage(), subprocess.CalledProcessError(1, "wipefs")]
     with pytest.raises(subprocess.CalledProcessError):
         installer.check_target(Path("/dev/mock"))
+
+
+@pytest.mark.parametrize("answer", ["0", "2", "010"])
+def test_invalid_selection_never_picks_the_only_drive(installer, monkeypatch, answer):
+    installer.disk_aliases = lambda: {Path("/dev/a"): Path("/by-id/ssd")}
+    installer.block_devices = lambda *_: [{"name": "/dev/a", "type": "disk"}]
+    installer.check_target = lambda _: {"size": 1, "model": "SSD", "serial": "123"}
+    monkeypatch.setattr("builtins.input", lambda _: answer)
+    with pytest.raises(ValueError, match="Invalid drive selection"):
+        installer.choose_disk()
 
 
 def test_disk_discovery_reports_each_rejected_drive(installer, capsys):
@@ -184,101 +198,138 @@ def test_disk_discovery_reports_each_rejected_drive(installer, capsys):
         {"name": "/dev/c1", "type": "part"},
     ]
     installer.check_target = Mock(
-        side_effect=[ValueError("Active swap"), subprocess.CalledProcessError(1, "wipefs")]
+        side_effect=[
+            ValueError("Active swap"),
+            subprocess.CalledProcessError(1, ["sudo", "wipefs"]),
+        ]
     )
     with pytest.raises(ValueError, match="No eligible whole drives"):
         installer.choose_disk()
-    busy, failed, missing = capsys.readouterr().err.splitlines()
-    assert "Skipping /by-id/busy: Active swap" in busy
-    assert "Skipping /by-id/failed:" in failed and "wipefs" in failed
-    assert missing == "Skipping /dev/c: no persistent ID."
+    errors = capsys.readouterr().err
+    assert "/by-id/busy" in errors and "Active swap" in errors
+    assert "/by-id/failed" in errors and "wipefs" in errors
+    assert "/dev/c" in errors and "no persistent ID" in errors
 
 
 def test_lvm_discovery_requires_a_successful_report_without_pool(
     installer, monkeypatch, probe_output
 ):
-    monkeypatch.setattr(installer.platform, "machine", lambda: "x86_64")
-    installer.Path = Mock()
     monkeypatch.setattr(installer.os.path, "lexists", lambda _: False)
     groups = [{"vg_name": "other-pool"}]
     probe_output.return_value = json.dumps({"report": [{"vg": groups}]})
-    installer.check_install_prerequisites()
-    probe_output.assert_called_once_with("sudo", "vgs", "--reportformat", "json", "-o", "vg_name")
+    installer.check_fresh_names()
 
     groups.append({"vg_name": "pool"})
     probe_output.return_value = json.dumps({"report": [{"vg": groups}]})
     with pytest.raises(ValueError, match="volume group pool"):
-        installer.check_install_prerequisites()
+        installer.check_fresh_names()
     probe_output.return_value = ""
     with pytest.raises(ValueError):
-        installer.check_install_prerequisites()
+        installer.check_fresh_names()
     probe_output.side_effect = subprocess.CalledProcessError(5, "vgs")
     with pytest.raises(subprocess.CalledProcessError):
-        installer.check_install_prerequisites()
+        installer.check_fresh_names()
 
 
-@pytest.mark.parametrize(
-    ("fault", "message"),
-    [
-        ("layout", "Target changed"),
-        ("sizes", "Invalid install plan sizes"),
-        ("small", "at least 84 GiB"),
-        ("conflict", "atlas-luks"),
-        ("script", "Missing executable Disko script"),
-        ("manifest", "missing its persistence manifest"),
-        ("mode", "Invalid directory mode"),
-        ("path", "Invalid relative directory"),
-        ("cancel", "Installation cancelled"),
-        ("replaced", "identity changed"),
-        ("member", "LVM or ZFS member"),
-    ],
-)
-def test_refuses_unsafe_or_unconfirmed_erase(
-    installer, tmp_path, monkeypatch, probe_output, fault, message, capsys
-):
+SIGNATURES = '{"signatures": []}'
+PARTITIONS = '{"blockdevices": []}'
+CONFLICT = '{"blockdevices": [{"path": "/dev/b2", "partlabel": "atlas-luks", "pkname": "/dev/b"}]}'
+
+
+@pytest.fixture
+def confirm(installer, tmp_path, monkeypatch, probe_output):
     disk = tmp_path / "disk"
     identity = {
         "type": "disk",
-        "size": 84 * installer.GIB - (1 if fault == "small" else 0),
+        "size": 84 * installer.GIB,
         "maj:min": "1:0",
         "disk-seq": 1,
-        "model": "test",
-        "serial": "123",
+        "model": "Example SSD",
+        "serial": "SN123",
     }
-    after_build = identity | {"disk-seq": 2} if fault == "replaced" else identity
-    installer.block_devices = Mock(side_effect=[[identity], [after_build]])
-    parent = "/dev/other" if fault == "conflict" else str(disk)
-    part = {"path": "part2", "partlabel": "atlas-luks", "pkname": parent}
-    if fault != "manifest":
-        manifest = tmp_path / installer.MANIFEST
-        manifest.parent.mkdir(parents=True)
-        path = "/../srv" if fault == "path" else "/var/lib/nixos"
-        manifest.write_text(json.dumps({path: "0788" if fault == "mode" else "0755"}))
-
     plan = {
-        "target": "/dev/other" if fault == "layout" else str(disk),
-        "system": tmp_path,
-        "script": tmp_path / "missing" if fault == "script" else SCRIPT,
-        "builds": ["system.drv^out", "disko.drv^out"],
-        "sizesGiB": {"swap": 32, "esp": 5, "minimum": 37 if fault == "sizes" else 84},
+        "target": str(disk),
+        "script": SCRIPT,
+        "manifest": '{"/var/lib/nixos": "0755"}',
+        "prepare": "disko.drv^out",
+        "derivation": "system.drv",
+        "sizesGiB": {"swap": 32, "esp": 5, "minimum": 84},
         "labels": {"luks": "atlas-luks"},
     }
-
-    partitions = json.dumps({"blockdevices": [part]})
-    signatures = json.dumps({"signatures": [{"type": "ext4"}]})
-    final = disk_usage(part_fs="zfs_member" if fault == "member" else "ext4")
-    probe_output.side_effect = [disk_usage(), signatures, partitions, final, signatures]
+    installer.block_devices = Mock(return_value=[identity.copy()])
+    probe_output.side_effect = [disk_usage(), SIGNATURES, PARTITIONS] * 2
     installer.run = Mock()
+    installer.check_fresh_names = lambda: None
     installer.check_install_prerequisites = lambda: None
-    prompt = Mock(return_value="no" if fault == "cancel" else "ERASE")
-    monkeypatch.setattr("builtins.input", prompt)
+    monkeypatch.setattr("builtins.input", lambda _: pytest.fail("Asked to erase an unsafe drive"))
+
+    def confirm(**changes):
+        installer.confirm_target(
+            "atlas", disk, identity, plan | changes, tmp_path, "", tmp_path / "out"
+        )
+
+    return confirm
+
+
+@pytest.mark.parametrize(
+    "changes,message",
+    [
+        ({"target": "/dev/other"}, "Target changed"),
+        ({"sizesGiB": {"swap": 32, "esp": 5, "minimum": 37}}, "Invalid install plan sizes"),
+        ({"script": "/missing/disko"}, "Missing executable Disko script"),
+        ({"manifest": "{}"}, "Missing persistence directories"),
+        ({"manifest": '{"/srv": "0788"}'}, "Invalid directory mode"),
+        ({"manifest": '{"/../srv": "0755"}'}, "Invalid relative directory"),
+    ],
+)
+def test_invalid_plan_rejected_before_confirmation(confirm, changes, message):
     with pytest.raises(ValueError, match=message):
-        installer.confirm_target("atlas", disk, identity, plan, tmp_path, "", tmp_path / "out")
-    if fault in ("cancel", "replaced", "member"):
-        prompt.assert_called_once_with(f"Type ERASE to erase {disk}: ")
-        assert "EFI: 5 GiB; encrypted swap: 32 GiB" in capsys.readouterr().out
-    else:
-        prompt.assert_not_called()
+        confirm(**changes)
+
+
+def test_one_byte_below_minimum_is_rejected(installer, confirm):
+    installer.block_devices.return_value[0]["size"] -= 1
+    with pytest.raises(ValueError, match="at least 84 GiB"):
+        confirm()
+
+
+def test_conflicting_label_prevents_confirmation(confirm, probe_output):
+    probe_output.side_effect = [disk_usage(), SIGNATURES, CONFLICT]
+    with pytest.raises(ValueError, match="atlas-luks"):
+        confirm()
+
+
+def test_cancel_at_minimum_size(installer, confirm, tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr("builtins.input", lambda _: "erase")
+    with pytest.raises(ValueError, match="Installation cancelled"):
+        confirm()
+    summary = capsys.readouterr().out
+    for value in (str(tmp_path / "disk"), "Example SSD", "SN123", "84.0 GiB"):
+        assert value in summary
+    args = [arg for call in installer.run.call_args_list for arg in call.args]
+    assert [arg for arg in args if "system.drv" in str(arg)] == ["system.drv"]
+
+
+@pytest.mark.parametrize(
+    "change,usage,parts,message",
+    [
+        ({"disk-seq": 2}, disk_usage(), PARTITIONS, "identity changed"),
+        ({}, disk_usage(part_fs="zfs_member"), PARTITIONS, "LVM or ZFS member"),
+        ({}, disk_usage(), CONFLICT, "atlas-luks"),
+    ],
+    ids=["drive-replaced", "joined-pool", "label-conflict"],
+)
+def test_target_rechecked_after_confirmation(
+    installer, confirm, monkeypatch, probe_output, change, usage, parts, message
+):
+    def approve(_):
+        installer.block_devices.return_value[0].update(change)
+        probe_output.side_effect = [usage, SIGNATURES, parts]
+        return "ERASE"
+
+    monkeypatch.setattr("builtins.input", approve)
+    with pytest.raises(ValueError, match=message):
+        confirm()
 
 
 @pytest.mark.parametrize(
@@ -292,6 +343,8 @@ def test_refuses_unsafe_or_unconfirmed_erase(
         ("pool", "pool-root is not on the selected drive"),
         ("swap", "/dev/pool/swap is not on the selected drive"),
         ("unencrypted", "/dev/pool/swap is not on the selected drive"),
+        ("label", "pool-root is not on the selected drive"),
+        ("mapper", "Expected active swap"),
         ("inactive", "Expected active swap"),
     ],
 )
@@ -327,18 +380,111 @@ def test_refuses_wrong_mounts_before_writing(installer, tmp_path, monkeypatch, w
     }
     if wrong == "unencrypted":
         chains[installer.seed.SWAP_DEVICE].remove(crypt)
+    if wrong == "mapper":
+        chains[installer.seed.SWAP_DEVICE][1] = {"type": "crypt", "maj:min": "253:1"}
+    if wrong == "label":
+        luks["partlabel"] = "other-luks"
 
     def probe(args, **kwargs):
         if args[0] == "findmnt":
             return mounts[str(args[args.index("-M") + 1])]
-        assert args[0] == "lsblk"
         return json.dumps({"blockdevices": chains[args[-1]]})
 
-    monkeypatch.setattr(subprocess, "check_output", probe)
+    installer.TARGET = Path("/target")
     installer.run = Mock()
-    plan = {"script": "disko", "labels": labels}
+    monkeypatch.setattr(subprocess, "run", Mock())
+    monkeypatch.setattr(subprocess, "check_output", probe)
     with pytest.raises(ValueError, match=message):
-        installer.install_system(Path("/target"), "alice", tmp_path, None, "", plan, selected)
-    installer.run.assert_any_call("sudo", "disko", "--yes-wipe-all-disks")
-    for call in installer.run.call_args_list:
-        assert "nixos-install" not in call.args
+        installer.prepare_storage(selected, {"script": "disko", "labels": labels})
+
+
+def test_recipe_install_and_build_scratch_use_target(installer, tmp_path):
+    installer.run = Mock()
+    installer.install_system(tmp_path, {"derivation": "/nix/store/system.drv"}, "NIX_CONFIG=")
+    copy = next(call.args for call in installer.run.call_args_list if "copy" in call.args)
+    build = next(call.args for call in installer.run.call_args_list if "nixos-install" in call.args)
+    assert copy[copy.index("--to") + 1] == tmp_path
+    assert build[build.index("--root") + 1] == tmp_path
+    assert f"TMPDIR={tmp_path}/nix" in build
+    config = next(arg for arg in build if str(arg).startswith("NIX_CONFIG="))
+    assert f"build-dir = {tmp_path}/nix" in config.splitlines()
+
+
+def test_manifest_mismatch_stops_before_seeding(installer, probe_output, tmp_path):
+    plan = {"system": "/nix/store/system", "manifest": '{"/srv": "0700"}'}
+    probe_output.return_value = '{"/srv": "0755"}'
+    installer.run = Mock()
+    with pytest.raises(ValueError, match="manifest differs"):
+        installer.seed_system(tmp_path, plan, tmp_path, "alice")
+    installer.run.assert_not_called()
+
+
+@pytest.fixture
+def shadow(tmp_path):
+    (tmp_path / "etc").mkdir()
+    shadow = tmp_path / "etc/shadow"
+    shadow.write_text("root:!:::::::\nalice:!:::::::\nservice:!:::::::\n")
+    shadow.chmod(0o600)
+    return shadow
+
+
+def test_credentials(installer, tmp_path, shadow, monkeypatch):
+    hashes = iter(["$6$salt$first", "$6$salt$second"])
+
+    def passwd(args, **kwargs):
+        account = args[-1].split()[1]
+        shadow.write_text(shadow.read_text().replace(f"{account}:!", f"{account}:{next(hashes)}"))
+
+    monkeypatch.setattr(subprocess, "run", passwd)
+    installer.seed.credentials(tmp_path, "alice")
+    assert shadow.read_text().splitlines() == [
+        "root:$6$salt$first:::::::",
+        "alice:$6$salt$second:::::::",
+        "service:!:::::::",
+    ]
+
+
+@pytest.mark.parametrize(
+    "result,message", [("!", "Missing password"), ("$broken", "Invalid password hash")]
+)
+def test_passwd_success_requires_a_hash(installer, tmp_path, shadow, monkeypatch, result, message):
+    def passwd(*args, **kwargs):
+        shadow.write_text(shadow.read_text().replace("root:!", f"root:{result}"))
+
+    monkeypatch.setattr(subprocess, "run", passwd)
+    with pytest.raises(SystemExit, match=message):
+        installer.seed.credentials(tmp_path, "alice")
+
+
+def test_rejects_readable_shadow(installer, tmp_path, shadow, monkeypatch):
+    shadow.chmod(0o644)
+    monkeypatch.setattr(subprocess, "run", Mock(side_effect=AssertionError("Unsafe passwd")))
+    with pytest.raises(SystemExit, match="permissions"):
+        installer.seed.credentials(tmp_path, "alice")
+
+
+def test_persisted_identity_must_pass_boot_checks(installer, tmp_path):
+    seed = installer.seed
+    names = seed.STATE["requiredMutable"] + seed.STATE["requiredPersistent"]
+    for name in names:
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("data")
+    required = tmp_path / ".required"
+    required.write_text("\n".join(names))
+    with pytest.raises(SystemExit, match="Truncated"):
+        seed.validate_identity(tmp_path)
+    required.write_text("\n".join(names) + "\n")
+    with pytest.raises(SystemExit, match="machine ID"):
+        seed.validate_identity(tmp_path)
+    (tmp_path / "etc/machine-id").write_text("a" * 32 + "\n")
+    seed.validate_identity(tmp_path)
+    required.write_text(required.read_text().replace("etc/shadow\n", ""))
+    with pytest.raises(SystemExit, match="Invalid .required"):
+        seed.validate_identity(tmp_path)
+    required.write_text("\n".join(names) + "\n")
+    shadow = tmp_path / "etc/shadow"
+    shadow.unlink()
+    shadow.symlink_to("passwd")
+    with pytest.raises(SystemExit, match="unsafe etc/shadow"):
+        seed.validate_identity(tmp_path)

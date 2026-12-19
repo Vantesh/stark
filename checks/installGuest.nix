@@ -16,6 +16,11 @@
       powerManagement.powerDownCommands = "systemctl --no-block stop backdoor.service";
       powerManagement.resumeCommands = "systemctl --no-block restart backdoor.service";
       programs.fish.enable = true;
-      environment.systemPackages = [ pkgs.git ];
+      nix.settings.extra-substituters = lib.mkForce [ ];
+      environment.systemPackages = with pkgs; [
+        git
+        jq
+        pamtester
+      ];
     };
 }
