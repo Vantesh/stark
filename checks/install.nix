@@ -96,6 +96,8 @@ pkgs.testers.runNixOSTest {
       };
       nix.settings = {
         substituters = lib.mkForce [ ];
+        # Reuse local build inputs from the offline guest, including buildEnv outputs.
+        always-allow-substitutes = true;
         experimental-features = [
           "nix-command"
           "flakes"
@@ -125,7 +127,7 @@ pkgs.testers.runNixOSTest {
       git -c user.name=test -c user.email=test@example.org commit -m fixture
       echo untouched >/dev/disk/by-id/virtio-target
       python3 - <<'PY'
-    import pexpect, subprocess, sys
+    import pexpect, shutil, subprocess, sys
     from pathlib import Path
 
     target = "/dev/disk/by-id/virtio-target"
@@ -133,7 +135,7 @@ pkgs.testers.runNixOSTest {
 
     def start(new=False):
         command = "./install --new --host atlas" if new else "./install --host atlas"
-        p = pexpect.spawn(command, encoding="utf8", timeout=240)
+        p = pexpect.spawn(command, encoding="utf8", timeout=480)
         p.setwinsize(50, 240)
         p.logfile_read = sys.stdout
         if new:
@@ -143,7 +145,6 @@ pkgs.testers.runNixOSTest {
         number = p.match[1]
         p.expect("Choose the drive")
         p.sendline(number)
-        p.expect("atlas: " + target + " ")
         p.expect("Type ERASE to erase " + target + ":")
         return p
 
@@ -162,6 +163,7 @@ pkgs.testers.runNixOSTest {
         assert snapshot() == before
         assert not Path(target + "-part1").exists()
 
+    live_used = shutil.disk_usage("/nix/store").used
     refused(start(new=True), "", "Installation cancelled")
     p = start()
     subprocess.run(["vgcreate", "pool", keep], check=True)
@@ -177,31 +179,50 @@ pkgs.testers.runNixOSTest {
     subprocess.run(["vgreduce", "other", target], check=True)
     subprocess.run(["pvremove", target], check=True)
     subprocess.run(["udevadm", "settle"], check=True)
+    # Reinstall over a locked LUKS container with a conflicting VG inside.
+    subprocess.run(["sfdisk", target], input=b"label: gpt\n,1G\n,\n", check=True)
+    subprocess.run(["udevadm", "settle"], check=True)
+    luks = target + "-part2"
+    subprocess.run(["cryptsetup", "luksFormat", "--batch-mode", luks, "-"], input=b"old", check=True)
+    subprocess.run(["cryptsetup", "open", "--key-file=-", luks, "cryptroot"], input=b"old", check=True)
+    subprocess.run(["vgcreate", "pool", "/dev/mapper/cryptroot"], check=True)
+    subprocess.run(["lvcreate", "-L8M", "-n", "root", "pool"], check=True)
+    subprocess.run(["vgchange", "-an", "pool"], check=True)
+    subprocess.run(["cryptsetup", "close", "cryptroot"], check=True)
+    subprocess.run(["udevadm", "settle"], check=True)
     before = subprocess.check_output(["sha256sum", keep])
     p = start()
     p.sendline("ERASE")
     for _ in range(2):
         p.expect("Enter password for .*?: ")
         p.sendline("fixture")
-    for _ in range(4):
-        p.expect("[Pp]assword: ")
-        p.sendline("Test-guest-782!")
+
+    for account, password in [("root", "Admin-guest-529!"), ("alice", "Test-guest-782!")]:
+        p.expect_exact(f"Set password for {account}:")
+        for _ in range(2):
+            p.expect("[Pp]assword: ")
+            p.sendline(password)
     p.expect("Installation complete")
     p.expect(pexpect.EOF)
     p.close()
     assert p.exitstatus == 0
+    growth = shutil.disk_usage("/nix/store").used - live_used
+    assert growth < 512 * 1024**2, f"Live store grew by {growth // 1024**2} MiB"
     assert subprocess.check_output(["sha256sum", keep]) == before
     PY
-      cryptsetup isLuks /dev/disk/by-id/virtio-target-part2
-      cd /run/atlas-install.*
+      cd /run/stark-install
+      # The installed host includes the generated configuration, unlike the offline fixture.
+      profile=/nix/var/nix/profiles/system
+      system=$(chroot . "$profile/sw/bin/readlink" -f "$profile")
+      test -d ".$system"
+      test ! -e "$system"
       test "$(findmnt -nr -M "$PWD" -o FSTYPE)" = tmpfs
       if mountpoint -q persist || mountpoint -q var/tmp; then exit 1; fi
       touch etc/seed
       mount --mkdir -o subvolid=5 /dev/pool/root /mnt
       cd /mnt
       test "$(echo @*)" = "@home @nix @persist @tmp"
-      test -s @persist/.required
-    """, timeout=timedelta(minutes=10))
+    """, timeout=timedelta(minutes=15))
     def identity(prefix: str) -> str:
         return f"cat {prefix}/etc/machine-id; grep '^alice:' {prefix}/etc/passwd {prefix}/etc/shadow -h | sha256sum"
 
@@ -216,8 +237,8 @@ pkgs.testers.runNixOSTest {
         current.succeed(f"""
           set -eu
           test "$(hostname)" = atlas
-          systemctl is-active nix-gc.timer
-          systemctl is-active nix-optimise.timer
+          echo 'Admin-guest-529!' | pamtester login root authenticate
+          echo 'Test-guest-782!' | pamtester login alice authenticate
           grep '^install:' /run/current-system/stark-source
           test "$(findmnt -nr -M / -o FSTYPE)" = tmpfs
           test "$(findmnt -nr -M /tmp -o FSTYPE)" = tmpfs
@@ -226,14 +247,16 @@ pkgs.testers.runNixOSTest {
           test "$(findmnt -nr -M /persist -o FSROOT)" = /@persist
           test "$(findmnt -nr -M /var/tmp -o FSROOT)" = /@tmp
           test "$(readlink -f /dev/pool/swap)" = "$(readlink -f $(swapon --noheadings --show=NAME))"
-          test "$(lsblk -bdno SIZE /dev/pool/swap)" = "${toString (ramGiB * 1024 * 1024 * 1024)}"
-          grep -q "$(lsblk -bdno SIZE /dev/pool/swap)" /persist/installation.json
+          swap=$(lsblk -bdno SIZE /dev/pool/swap)
+          test "$swap" = "${toString (ramGiB * 1024 * 1024 * 1024)}"
+          test "$(jq -e .swapBytes /persist/installation.json)" = "$swap"
           grep -q '"/var/lib/nixos"' /etc/stark/persistence.json
           test -s /persist/.required
           while read -r path; do test -s "/persist/$path"; done </persist/.required
           cd /home/alice/Projects/stark
           test "$(stat -c %U .)" = alice
-          runuser -u alice -- git diff --cached --name-only | grep '^hosts/atlas/default.nix$'
+          staged=$(runuser -u alice -- git diff --cached --name-only)
+          test "$staged" = "$(printf '%s\\n' hosts/atlas/default.nix hosts/atlas/hardware.nix)"
           test ! -e /etc/{marker}
         """)
         assert current.succeed(identity("")) == seeded

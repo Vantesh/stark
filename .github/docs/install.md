@@ -1,9 +1,8 @@
 # Installing Stark
 
 > [!WARNING]
-> **Back up your data before installing Stark.** Installation erases all
-> partitions on the selected drive. I am not responsible for data loss
-> if you do not back up your data.
+> **Back up your data.** Installation erases the selected drive, including
+> any TPM unlock token.
 
 Stark requires an x86-64 machine with UEFI, an internet connection and
 52 GiB of disk space plus [swap](storage.md#swap-and-hibernation).
@@ -13,9 +12,9 @@ Stark requires an x86-64 machine with UEFI, an internet connection and
 Disable Secure Boot and boot the [NixOS USB drive](https://nixos.org/download/)
 in UEFI mode. Connect to the internet and run `sudo vgs`.
 
-**Stop if `sudo vgs` fails or lists `pool`, even if inactive.** The installer
-uses that volume group name. Disconnect any unrelated drive containing
-`pool` before retrying.
+If you’re reinstalling, leave the drive locked.
+Stop if `sudo vgs` fails or lists `pool`.
+Disconnect unrelated drives using `pool` or `cryptroot`.
 
 If needed, run `nix-shell -p python3 git` to get Python and Git.
 
@@ -40,7 +39,7 @@ cd stark
       <td><code>./install --new</code></td>
     </tr>
     <tr>
-      <td><a href="hosts.md#saved-hosts">Saved host</a> or retry after host creation</td>
+      <td><a href="hosts.md#saved-hosts">Saved host</a></td>
       <td><code>./install --host HOSTNAME</code></td>
     </tr>
     <tr>
@@ -52,14 +51,14 @@ cd stark
 
 ### Check the drive
 
-The installer skips drives with LVM or ZFS signatures on the disk or any
-partition. **Removing a volume group or pool can erase data on other drives.**
+The installer lists drives by `/dev/disk/by-id`. It skips drives in use
+and those with visible LVM or ZFS members.
 
-After the build, verify the drive’s **ID, model, serial number and size**.
-Press **Enter** to cancel or type `ERASE` to partition the drive. There is
-no further confirmation. Reinstalling removes the previous TPM unlock token.
+Check the **model, serial number and size**. At the confirmation prompt,
+type `ERASE` to continue or press **Enter** to cancel.
 
-Keep the LUKS passphrase for manual unlock.
+Keep the LUKS passphrase. You’ll need it to unlock the drive.
+After the build, set passwords for `root` and your account, then reboot.
 
 ## First boot
 

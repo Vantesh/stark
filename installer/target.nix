@@ -10,8 +10,19 @@ let
         disko = {
           rootMountPoint = lib.mkForce rootMountPoint;
           devices = {
-            disk.main.device = lib.mkForce disk;
-            lvm_vg.pool.lvs.swap.size = "${toString swapGiB}G";
+            disk.main = {
+              device = lib.mkForce disk;
+              # Disko creates nested devices in subshells. Only LUKS needs stdout for prompts.
+              preCreateHook = "exec 9>&1 >/dev/null";
+              content.partitions.luks.content = {
+                preCreateHook = "exec >&9";
+                content.preCreateHook = "exec >/dev/null";
+              };
+            };
+            lvm_vg.pool = {
+              preCreateHook = "exec >/dev/null";
+              lvs.swap.size = "${toString swapGiB}G";
+            };
           };
         };
         # Enrolled keys can only be restored after the new pool exists.
@@ -55,11 +66,10 @@ assert lib.mapAttrs (_: v: v.mountpoint) volumes == installMounts;
   keys = config.nix.settings.extra-trusted-public-keys or [ ];
   target = devices.disk.main.device;
   system = toplevel.outPath;
+  derivation = toplevel.drvPath;
+  manifest = config.environment.etc."stark/persistence.json".text;
   script = lib.getExe destroyFormatMount;
-  builds = [
-    "${toplevel.drvPath}^out"
-    "${destroyFormatMount.drvPath}^out"
-  ];
+  prepare = "${destroyFormatMount.drvPath}^out";
   sizesGiB = rec {
     esp = sizeGiB partitions.ESP.size;
     swap = sizeGiB devices.lvm_vg.pool.lvs.swap.size;

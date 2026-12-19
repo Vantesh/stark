@@ -23,7 +23,7 @@ HOST = json.loads((ROOT / "installer/host.json").read_text())
 if any(not name.endswith(".nix") or "/" in name for name in HOST["files"]):
     sys.exit("Invalid host filenames in installer/host.json.")
 DISK_IDS = Path("/dev/disk/by-id")
-MANIFEST = "etc/stark/persistence.json"
+TARGET = Path("/run/stark-install")
 
 
 def run(*args):
@@ -35,6 +35,9 @@ def check_install_prerequisites():
         raise ValueError("This installer requires an x86-64 machine.")
     if not Path("/sys/firmware/efi").is_dir():
         raise ValueError("Boot the NixOS live system in UEFI mode.")
+
+
+def check_fresh_names():
     if os.path.lexists("/dev/mapper/cryptroot"):
         raise ValueError("/dev/mapper/cryptroot is already open. Close it before installing.")
     # Inactive volume groups need not have a directory in /dev.
@@ -191,7 +194,7 @@ def choose_disk():
 def describe_disk(disk, identity):
     model = identity["model"] or "unknown model"
     serial = identity["serial"] or "no serial"
-    return f"{disk} — {identity['size'] / GIB:.1f} GiB, {model}, {serial}"
+    return f"{disk}  {identity['size'] / GIB:.1f} GiB, {ascii(model)[1:-1]}, {ascii(serial)[1:-1]}"
 
 
 def recheck_target(disk, identity, minimum, labels):
@@ -207,9 +210,8 @@ def recheck_target(disk, identity, minimum, labels):
             )
 
 
-def build_system(plan, source, nix_config, build_link):
-    print("Building the system and Disko script before touching the disk...", flush=True)
-    # Root both outputs and the archived seed code until installation finishes.
+def prepare_tools(plan, source, nix_config, build_link):
+    # Only Disko requests ^out. Keep the system recipe and source alive until installation ends.
     run(
         "sudo",
         "env",
@@ -220,32 +222,38 @@ def build_system(plan, source, nix_config, build_link):
         "build",
         "--out-link",
         build_link,
-        *plan["builds"],
+        plan["prepare"],
+        plan["derivation"],
         source,
     )
     if not os.access(plan["script"], os.X_OK):
         raise ValueError("Missing executable Disko script.")
-    manifest = Path(plan["system"]) / MANIFEST
-    if not manifest.is_file():
-        raise ValueError("Built system is missing its persistence manifest.")
-    seed.persistence_directories(manifest)
 
 
-def confirm_target(host, disk, identity, plan, source, nix_config, build_link):
+def validate_plan(disk, plan):
     if plan["target"] != str(disk):
         raise ValueError("Target changed during evaluation.")
     sizes = plan["sizesGiB"]
     esp, swap, minimum = sizes["esp"], sizes["swap"], sizes["minimum"]
     if not all(type(n) is int and n > 0 for n in (esp, swap, minimum)) or minimum <= esp + swap:
         raise ValueError("Invalid install plan sizes in GiB.")
+    seed.persistence_directories(plan["manifest"])
+    return esp, swap, minimum
+
+
+def confirm_target(host, disk, identity, plan, source, nix_config, build_link):
+    esp, swap, minimum = validate_plan(disk, plan)
     labels = plan["labels"].values()
+    check_fresh_names()
     recheck_target(disk, identity, minimum, labels)
-    build_system(plan, source, nix_config, build_link)
+    print("Preparing Disko before erasing the disk...", flush=True)
+    prepare_tools(plan, source, nix_config, build_link)
     print(f"This will erase the entire disk:\n{host}: {describe_disk(disk, identity)}")
     print(f"EFI: {esp} GiB; encrypted swap: {swap} GiB; remaining space goes to Btrfs.")
     if input(f"Type ERASE to erase {disk}: ") != "ERASE":
         raise ValueError("Installation cancelled.")
     check_install_prerequisites()
+    check_fresh_names()
     recheck_target(disk, identity, minimum, labels)
 
 
@@ -316,24 +324,25 @@ mv -T --update=none-fail -- "$stage" stark
                 files.add(path, arcname=path.name)
     if extract.returncode:
         raise subprocess.CalledProcessError(extract.returncode, args)
-    print("The checkout of main is in ~/Projects/stark.")
+
+
+def evaluate(source, host, disk):
+    for required in ("installer/seed.py", "installer/state.json"):
+        if not (source / required).is_file():
+            raise ValueError(f"Missing {required} on main. Update main before installing.")
+    profile = f"{source}#nixosConfigurations.{host}"
+    ram = ram_gib()
+    apply = f'import {source}/installer/target.nix "{disk}" "{TARGET}" {ram}'
+    return json.loads(seed.output(*NIX, "eval", "--json", profile, "--apply", apply))
 
 
 def install(host, disk, identity):
     host_dir = Path("hosts") / host
     with (
-        checkout_archive(host_dir) as (source, checkout, added_host),
+        checkout_archive(host_dir) as (source, checkout, generated),
         tempfile.TemporaryDirectory() as temp,
     ):
-        for required in ("installer/seed.py", "installer/state.json"):
-            if not (source / required).is_file():
-                raise ValueError(f"Missing {required} on main. Update main before installing.")
-        target = Path(f"/run/{host}-install.{Path(temp).name}")
-        profile = f"{source}#nixosConfigurations.{host}"
-        ram = ram_gib()
-        print(f"Detected RAM (rounded up): {ram} GiB")
-        apply = f'import {source}/installer/target.nix "{disk}" "{target}" {ram}'
-        plan = json.loads(seed.output(*NIX, "eval", "--json", profile, "--apply", apply))
+        plan = evaluate(source, host, disk)
         user = seed.login_name(plan["user"])
         nix_config = "\n".join(
             [
@@ -343,8 +352,13 @@ def install(host, disk, identity):
             ]
         )
         confirm_target(host, disk, identity, plan, source, nix_config, Path(temp) / "result")
-        install_system(target, user, source, checkout, nix_config, plan, identity)
-        if added_host:
+        prepare_storage(identity, plan)
+        print("Building and installing the system on the target disk...", flush=True)
+        install_system(TARGET, plan, nix_config)
+        seed_system(TARGET, plan, source, user)
+        deliver_checkout(TARGET, user, checkout)
+        print("The checkout of main is in ~/Projects/stark.")
+        if generated:
             print(f"{host_dir}/ is staged in the installed checkout. Commit it when ready.")
         print("Installation complete. Reboot when ready.")
 
@@ -373,35 +387,72 @@ def verify_mounts(target, identity, labels):
         raise ValueError("Expected active swap in the same encrypted pool as /nix and /home.")
 
 
-def install_system(target, user, source, checkout, nix_config, plan, identity):
-    print(f"Mounting the target at {target}...")
-    run("sudo", "mkdir", "-m", "0700", target)
-    run("sudo", plan["script"], "--yes-wipe-all-disks")
-    verify_mounts(target, identity, plan["labels"])
-    print("Installing the prebuilt system on the target disk...")
-    system = plan["system"]
+def prepare_storage(identity, plan):
+    print(f"Mounting the target at {TARGET}...", flush=True)
+    run("sudo", "mkdir", "-m", "0700", TARGET)
+    try:
+        run("sudo", plan["script"], "--yes-wipe-all-disks")
+        verify_mounts(TARGET, identity, plan["labels"])
+    except (Exception, KeyboardInterrupt):
+        # rmdir only succeeds if Disko left an empty, unmounted directory.
+        subprocess.run(["sudo", "rmdir", TARGET], check=False, stderr=subprocess.DEVNULL)
+        print(
+            "Storage preparation incomplete. The disk may have been formatted.",
+            file=sys.stderr,
+        )
+        raise
+
+
+def install_system(target, plan, nix_config):
+    tmp = target / "nix"
+    config = f"{nix_config}\nbuild-dir = {tmp}\nmin-free = 0"
+    env = ("sudo", "env", f"TMPDIR={tmp}", config)
+    # Trust local inputs like nixos-install does; remote caches still require signatures.
+    drv = plan["derivation"]
     run(
-        "sudo",
-        "env",
-        f"TMPDIR={target}/nix",
-        nix_config,
-        "nixos-install",
-        "--root",
+        *env,
+        "nix",
+        "copy",
+        "--from",
+        "auto",
+        "--no-check-sigs",
+        "--to",
         target,
-        "--system",
-        system,
-        "--no-channel-copy",
+        drv,
     )
-    run("sudo", "nixos-enter", "--root", target, "-c", f"passwd {user}")
+    with tempfile.NamedTemporaryFile(mode="w", suffix=".nix") as expression:
+        expression.write(f"{{ config.system.build.toplevel = import {drv}; }}")
+        expression.flush()
+        run(
+            *env,
+            "nixos-install",
+            "--root",
+            target,
+            "--file",
+            expression.name,
+            "--no-channel-copy",
+            "--no-root-password",
+        )
+
+
+def seed_system(target, plan, source, user):
+    manifest = seed.output(
+        "sudo",
+        "chroot",
+        target,
+        "/nix/var/nix/profiles/system/sw/bin/cat",
+        plan["system"] + "/etc/stark/persistence.json",
+    )
+    if json.loads(manifest) != json.loads(plan["manifest"]):
+        raise ValueError("Installed persistence manifest differs from the plan.")
     run(
         "sudo",
         sys.executable,
         source / "installer/seed.py",
         user,
         target,
-        Path(system) / MANIFEST,
+        manifest,
     )
-    deliver_checkout(target, user, checkout)
 
 
 def saved_hosts():
@@ -440,6 +491,8 @@ def main():
         raise ValueError(
             "The installer must match local main. Commit the configuration together first."
         )
+    if subprocess.run(["sudo", "-v"], check=False).returncode:
+        raise ValueError("sudo authentication failed. Check your password and sudo access.")
     if args.new:
         host = create_host(args.host if args.host is not None else input("New hostname: "))
     else:
@@ -453,5 +506,7 @@ if __name__ == "__main__":
         main()
     except (EOFError, KeyboardInterrupt):
         sys.exit("Installation interrupted.")
-    except (ValueError, KeyError, OSError, subprocess.CalledProcessError) as error:
+    except subprocess.CalledProcessError as error:
+        sys.exit(f"{error.cmd[0]} failed (exit {error.returncode})")
+    except (ValueError, KeyError, OSError) as error:
         sys.exit(str(error))
