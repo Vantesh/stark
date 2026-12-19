@@ -157,6 +157,8 @@ pkgs.testers.runNixOSTest {
         before = snapshot()
         p.sendline(reply)
         p.expect(message)
+        if message != "Installation cancelled":
+            p.sendline("")
         p.expect(pexpect.EOF)
         p.close()
         assert p.exitstatus == 1
@@ -198,7 +200,7 @@ pkgs.testers.runNixOSTest {
         p.sendline("fixture")
 
     for account, password in [("root", "Admin-guest-529!"), ("alice", "Test-guest-782!")]:
-        p.expect_exact(f"Set password for {account}:")
+        p.expect_exact(f"password ({account})")
         for _ in range(2):
             p.expect("[Pp]assword: ")
             p.sendline(password)
