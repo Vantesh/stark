@@ -1,0 +1,105 @@
+import json
+import os
+import shlex
+import subprocess
+from pathlib import Path
+
+import pytest
+
+
+def write_host(host):
+    host.mkdir(parents=True)
+    for name in ("default.nix", "hardware.nix"):
+        (host / name).write_text("{}\n")
+
+
+def test_host_discovery_requires_a_complete_local_host(installer, tmp_path):
+    host = tmp_path / "atlas"
+    write_host(host)
+    assert installer.valid_host(host)
+    (tmp_path / "link").symlink_to(host)
+    assert not installer.valid_host(tmp_path / "link")
+    (host / "hardware.nix").unlink()
+    assert not installer.valid_host(host)
+    (host / "hardware.nix").symlink_to("default.nix")
+    assert not installer.valid_host(host)
+
+
+@pytest.fixture
+def saved_host(installer, tmp_path, monkeypatch):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    monkeypatch.chdir(repo)
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    installer.run("git", "init", "-qb", "main")
+    saved = Path("hosts/orion")
+    write_host(saved)
+    Path(".gitignore").write_text("*.ignored\n")
+    installer.run("git", "add", ".")
+    installer.run(
+        "git", "-c", "user.email=test@example.org", "-c", "user.name=Test", "commit", "-qm", "main"
+    )
+
+    # Use local trees as Nix archive sources, but run the real Git commands.
+    real_output = installer.seed.output
+
+    def output(*args):
+        if args[0] == "nix":
+            return json.dumps({"path": str(Path(args[-1]).resolve())})
+        return real_output(*args)
+
+    monkeypatch.setattr(installer.seed, "output", output)
+    return saved
+
+
+@pytest.mark.parametrize("change", ["modified", "staged", "untracked"])
+def test_checkout_rejects_selected_host_changes(installer, saved_host, change):
+    name = "extra.nix" if change == "untracked" else "hardware.nix"
+    (saved_host / name).write_text("changed")
+    if change == "staged":
+        installer.run("git", "add", saved_host)
+    with (
+        pytest.raises(ValueError, match="hosts/orion differs from local main"),
+        installer.checkout_archive(saved_host),
+    ):
+        pytest.fail("Archived a different host")
+
+
+def test_checkout_accepts_unrelated_and_ignored_changes(installer, saved_host):
+    (saved_host / "local.ignored").touch()
+    Path(".gitignore").write_text("*.ignored\n*.tmp\n")
+    with installer.checkout_archive(saved_host) as (_, clone, added):
+        assert not added
+        assert installer.valid_host(clone / saved_host)
+
+
+def test_checkout_uses_main_plus_new_host_and_never_overwrites(
+    installer, saved_host, tmp_path, monkeypatch
+):
+    (saved_host / "default.nix").write_text("uncommitted")
+    Path("private").touch()
+    with pytest.raises(ValueError, match="Host already exists"):
+        installer.create_host("orion")
+
+    new = Path("hosts/atlas")
+    write_host(new)
+    installer.run("git", "add", "-N", new)
+    popen = subprocess.Popen
+
+    def extract(args, **kwargs):
+        shell = shlex.split(args[-1])
+        return popen(shell[-3:], env=os.environ | {"HOME": str(tmp_path)}, **kwargs)
+
+    with installer.checkout_archive(new) as (_, clone, added):
+        assert added
+        monkeypatch.setattr(subprocess, "Popen", extract)
+        installer.deliver_checkout("/target", "alice", clone)
+        checkout = tmp_path / "Projects/stark"
+        assert (checkout / saved_host / "default.nix").read_text() == "{}\n"
+        assert installer.valid_host(checkout / new)
+        assert not (checkout / "private").exists()
+        (checkout / "keep").touch()
+        with pytest.raises(subprocess.CalledProcessError):
+            installer.deliver_checkout("/target", "alice", clone)
+        assert (checkout / "keep").exists()

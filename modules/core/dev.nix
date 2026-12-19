@@ -65,7 +65,7 @@
       };
       formatter = pkgs.nixfmt-tree;
 
-      checks = import ../../checks/hosts.nix { inherit mkHost lib pkgs; } // {
+      checks = import ../../checks { inherit mkHost lib pkgs; } // {
         gitleaks = pkgs.runCommand "gitleaks" { } ''
           ${lib.getExe pkgs.gitleaks} dir --redact --no-banner ${root}
           touch "$out"

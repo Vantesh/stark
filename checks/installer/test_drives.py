@@ -1,0 +1,95 @@
+import json
+import subprocess
+from pathlib import Path
+from unittest.mock import Mock
+
+import pytest
+
+from checks.installer.fixtures import disk_usage
+
+
+@pytest.mark.parametrize(
+    "child,mount", [("part", "/checkout"), ("part", "[SWAP]"), ("crypt", None)]
+)
+def test_busy_drive_is_ineligible(installer, probe_output, child, mount):
+    installer.block_devices = lambda *_: [{"type": "disk", "size": 1}]
+    probe_output.return_value = disk_usage(child=child, mount=mount)
+    with pytest.raises(ValueError, match="mounts, active swap or dependent devices"):
+        installer.check_target(Path("/dev/mock"))
+
+
+@pytest.mark.parametrize(
+    "usage,signatures",
+    [
+        (disk_usage(disk_fs="LVM2_member"), []),
+        (disk_usage(part_fs="zfs_member"), []),
+        (disk_usage(), [{"type": "LVM2_member"}]),
+        (disk_usage(), [{"type": "zfs_member"}]),
+    ],
+)
+def test_shared_storage_is_ineligible(installer, probe_output, usage, signatures):
+    installer.block_devices = lambda *_: [{"type": "disk", "size": 1}]
+    probe_output.side_effect = [usage, json.dumps({"signatures": signatures})]
+    with pytest.raises(ValueError, match="LVM or ZFS member"):
+        installer.check_target(Path("/dev/mock"))
+    assert {"/dev/mock", "/dev/mock1"} <= set(probe_output.call_args.args)
+
+
+def test_signature_probe_fails_closed(installer, probe_output):
+    installer.block_devices = lambda *_: [{"type": "disk", "size": 1}]
+    probe_output.side_effect = [disk_usage(), subprocess.CalledProcessError(1, "wipefs")]
+    with pytest.raises(subprocess.CalledProcessError):
+        installer.check_target(Path("/dev/mock"))
+
+
+@pytest.mark.parametrize("answer", ["0", "2", "010"])
+def test_invalid_selection_never_picks_the_only_drive(installer, monkeypatch, answer):
+    installer.disk_aliases = lambda: {Path("/dev/a"): Path("/by-id/ssd")}
+    installer.block_devices = lambda *_: [{"name": "/dev/a", "type": "disk"}]
+    installer.check_target = lambda _: {"size": 1, "model": "SSD", "serial": "123"}
+    monkeypatch.setattr("builtins.input", lambda _: answer)
+    with pytest.raises(ValueError, match="Invalid drive selection"):
+        installer.choose_disk()
+
+
+def test_disk_discovery_reports_each_rejected_drive(installer, capsys):
+    aliases = {Path("/dev/a"): Path("/by-id/busy"), Path("/dev/b"): Path("/by-id/failed")}
+    installer.disk_aliases = lambda: aliases
+    installer.block_devices = lambda *_: [
+        {"name": "/dev/a", "type": "disk"},
+        {"name": "/dev/b", "type": "disk"},
+        {"name": "/dev/c", "type": "disk"},
+        {"name": "/dev/c1", "type": "part"},
+    ]
+    installer.check_target = Mock(
+        side_effect=[
+            ValueError("Active swap"),
+            subprocess.CalledProcessError(1, ["sudo", "wipefs"]),
+        ]
+    )
+    with pytest.raises(ValueError, match="No eligible whole drives"):
+        installer.choose_disk()
+    errors = capsys.readouterr().err
+    assert "/by-id/busy" in errors and "Active swap" in errors
+    assert "/by-id/failed" in errors and "wipefs" in errors
+    assert "/dev/c" in errors and "no persistent ID" in errors
+
+
+def test_lvm_discovery_requires_a_successful_report_without_pool(
+    installer, monkeypatch, probe_output
+):
+    monkeypatch.setattr(installer.os.path, "lexists", lambda _: False)
+    groups = [{"vg_name": "other-pool"}]
+    probe_output.return_value = json.dumps({"report": [{"vg": groups}]})
+    installer.check_fresh_names()
+
+    groups.append({"vg_name": "pool"})
+    probe_output.return_value = json.dumps({"report": [{"vg": groups}]})
+    with pytest.raises(ValueError, match="volume group pool"):
+        installer.check_fresh_names()
+    probe_output.return_value = ""
+    with pytest.raises(ValueError):
+        installer.check_fresh_names()
+    probe_output.side_effect = subprocess.CalledProcessError(5, "vgs")
+    with pytest.raises(subprocess.CalledProcessError):
+        installer.check_fresh_names()

@@ -72,7 +72,7 @@ in local builds without staging its contents.
   e.g. `hostLabel` and `missionCenter.nix`. Prefix helper files with `_`
   to exclude them from automatic module discovery.
 - **Python** uses `snake_case` for files and functions, `PascalCase` for
-  classes and `UPPER_CASE` for constants. Name test files `test_<name>.py`.
+  classes and `UPPER_CASE` for constants.
 
 ## Code style
 
@@ -84,16 +84,13 @@ and the relevant [guide](README.md#documentation).
 
 ## Testing
 
-For a bug fix, add a regression test under [`checks/`](checks/) when possible.
-You can run a single test file from the development shell, for example
+Before adding a test, ask: **What real bug would this test catch?**
 
-```sh
-pytest -q checks/test_stark.py
-```
+For bug fixes, write a regression test first whenever practical.
+Verify that it fails before the fix and passes after.
 
-Run `nix flake check -L` for the full flake checks. Changes to the installer
-or storage also have [separate VM tests](.github/docs/maintenance.md#checks)
-that require KVM.
+See the [testing guide](checks/README.md) for conventions, examples
+and how to run tests.
 
 ## Commit messages
 
