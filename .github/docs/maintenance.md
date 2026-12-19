@@ -132,7 +132,7 @@ before running another prune.
 
 ## Checks
 
-Run from the repository root. The storage and installer tests need KVM.
+Run from the repository root. The [VM tests](../../checks/README.md) need KVM.
 
 <table>
   <thead>
@@ -148,11 +148,11 @@ Run from the repository root. The storage and installer tests need KVM.
     </tr>
     <tr>
       <td>Storage</td>
-      <td>Also run <code>nix build --no-link -f checks/persistence.nix</code></td>
+      <td>Also run <code>nix build --no-link -f checks/storage/persistence-vm.nix</code></td>
     </tr>
     <tr>
       <td>Installer</td>
-      <td>Also run <code>nix build --no-link -f checks/install.nix</code></td>
+      <td>Also run <code>nix build --no-link -f checks/installer/vm.nix</code></td>
     </tr>
   </tbody>
 </table>

@@ -8,88 +8,6 @@ import pytest
 from modules.apps.stark import stark
 
 
-def test_config_list_only_offers_installed_files(tmp_path, monkeypatch, capsys):
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
-    monkeypatch.setenv("NOCTALIA_STATE_HOME", str(tmp_path / "state"))
-    stark.inspect_config(None, True)
-    assert capsys.readouterr().out == ""
-    (tmp_path / "fish").mkdir()
-    (tmp_path / "fish/config.fish").write_text("set fish_greeting")
-    stark.inspect_config(None, True)
-    assert capsys.readouterr().out.splitlines() == ["fish"]
-    with pytest.raises(SystemExit, match="No installed configuration"):
-        stark.inspect_config("kitty", False)
-
-
-def test_noctalia_config_shows_overrides_after_generated_settings(tmp_path, monkeypatch, capsys):
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
-    monkeypatch.setenv("NOCTALIA_STATE_HOME", str(tmp_path / "state"))
-    for path, value in [
-        ("noctalia/config.toml", "false"),
-        ("state/noctalia/settings.toml", "true"),
-    ]:
-        file = tmp_path / path
-        file.parent.mkdir(parents=True)
-        file.write_text(f"enabled = {value}")
-    stark.inspect_config("noctalia", False)
-    output = capsys.readouterr().out
-    assert output.index("enabled = false") < output.index("enabled = true")
-
-
-def test_update_preserves_dirty_pins(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("NH_OS_FLAKE", str(tmp_path))
-    monkeypatch.setenv("GIT_DIR", str(tmp_path / ".git"))
-    subprocess.run(["git", "init", "-q"], check=True)
-    Path(".tack").mkdir()
-    pins = Path(".tack/pins.toml")
-    pins.write_text("local edits")
-    with pytest.raises(SystemExit, match=".tack"):
-        stark.update_pins([], [])
-    assert pins.read_text() == "local edits"
-
-
-def test_failed_update_check_stops_without_activation(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(stark, "enter_checkout", lambda: None)
-    monkeypatch.setenv("PATH", str(tmp_path))
-    monkeypatch.setattr("sys.argv", ["stark", "update"])
-    for name, script in {
-        "git": 'if [ "$1" = status ] && [ -f updated ]; then echo modified; fi',
-        "nix": 'if [ "$1 $2" = "flake check" ]; then exit 7; fi; : > updated',
-        "nh": ": > activated",
-    }.items():
-        Path(name).write_text(f"#!/bin/sh\n{script}\n")
-        Path(name).chmod(0o700)
-    with pytest.raises(SystemExit) as error:
-        stark.main()
-    assert error.value.code == 7
-    assert Path("updated").exists()
-    assert not Path("activated").exists()
-
-
-@pytest.mark.parametrize(
-    ("args", "expected"),
-    [([], ["/etc/new file"]), (["--all"], ["/etc/new file", "/etc/passwd"])],
-)
-def test_storage_excludes_file_mounts(args, expected, monkeypatch, capsys):
-    monkeypatch.setattr("sys.argv", ["stark", "storage", *args])
-    dev = Path("/").stat().st_dev
-    files = f"{dev} 12 /etc/passwd\0{dev} 8 /etc/new file\0{dev + 1} 32 /etc/machine-id\0"
-    with patch("subprocess.check_output", side_effect=[b"tmpfs\n", files.encode()]):
-        stark.main()
-    assert capsys.readouterr().out.splitlines() == expected
-
-
-def test_storage_refuses_disk_root_before_scanning():
-    with (
-        patch("subprocess.check_output", return_value=b"btrfs\n") as output,
-        pytest.raises(SystemExit, match="tmpfs"),
-    ):
-        stark.storage(False)
-    assert output.call_count == 1
-
-
 @pytest.fixture
 def profile(tmp_path, monkeypatch):
     profiles = tmp_path / "profiles"
@@ -118,7 +36,7 @@ def profile(tmp_path, monkeypatch):
     return profile
 
 
-def test_kernel_parameter_change_only(profile):
+def test_kernel_detects_parameter_only_changes(profile):
     for part in ("kernel", "initrd", "kernel-modules"):
         (stark.BOOTED / part).symlink_to(stark.ACTIVE / part)
     for system in (stark.BOOTED, stark.ACTIVE):

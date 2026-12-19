@@ -1,5 +1,5 @@
 let
-  pins = import ../.tack { };
+  pins = import ../../.tack { };
   pkgs = pins.nixpkgs.legacyPackages.x86_64-linux;
   inherit (pkgs) lib;
   disk = {
@@ -11,10 +11,10 @@ let
   target = pins.nixpkgs.lib.nixosSystem {
     system = "x86_64-linux";
     modules = [
-      (import ../modules/system/storage { inherit pins; }).flake.modules.nixos.system
-      (import ../modules/system/boot.nix { inherit pins; }).flake.modules.nixos.system
-      (import ../modules/system/nix.nix).flake.modules.nixos.system
-      (import ./installGuest.nix { inherit pins; }).flake.modules.nixos.desktop
+      (import ../../modules/system/storage { inherit pins; }).flake.modules.nixos.system
+      (import ../../modules/system/boot.nix { inherit pins; }).flake.modules.nixos.system
+      (import ../../modules/system/nix.nix).flake.modules.nixos.system
+      (import ./guest.nix { inherit pins; }).flake.modules.nixos.desktop
       pins.home-manager.nixosModules.home-manager
       (pins.nixpkgs.outPath + "/nixos/modules/profiles/qemu-guest.nix")
       {
@@ -34,17 +34,17 @@ let
   };
   inherit (target.config.system.build) toplevel destroyFormatMount;
   source = lib.fileset.toSource {
-    root = ../.;
+    root = ../../.;
     fileset = lib.fileset.unions [
-      ../.tack
-      ../flake.nix
-      ../install
-      ../installer
-      ../modules/core/hosts.nix
-      ../modules/core/home.nix
-      ../modules/system/storage
-      ../modules/system/boot.nix
-      ../modules/system/nix.nix
+      ../../.tack
+      ../../flake.nix
+      ../../install
+      ../../installer
+      ../../modules/core/hosts.nix
+      ../../modules/core/home.nix
+      ../../modules/system/storage
+      ../../modules/system/boot.nix
+      ../../modules/system/nix.nix
     ];
   };
   guest.virtualisation = {
@@ -121,7 +121,7 @@ pkgs.testers.runNixOSTest {
       cp -r ${source} /root/project
       cd /root/project
       chmod -R u+w .
-      cp ${./installGuest.nix} modules/desktop.nix
+      cp ${./guest.nix} modules/desktop.nix
       git init -b main
       git add .
       git -c user.name=test -c user.email=test@example.org commit -m fixture

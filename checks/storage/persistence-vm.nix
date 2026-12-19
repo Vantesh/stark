@@ -1,8 +1,8 @@
 let
-  pins = import ../.tack { };
+  pins = import ../../.tack { };
   pkgs = pins.nixpkgs.legacyPackages.x86_64-linux;
   inherit (pkgs) lib;
-  persistence = import ../modules/system/storage/_persistence.nix pins;
+  persistence = import ../../modules/system/storage/_persistence.nix pins;
   common = {
     virtualisation = {
       diskImage = null;
@@ -135,7 +135,7 @@ pkgs.testers.runNixOSTest {
       done
       mkdir -m 1777 tmp var/tmp
       touch etc/seed tmp/seed var/tmp/seed nix/marker
-      python3 ${../installer}/seed.py alice /target "$(cat /etc/stark/persistence.json)"
+      python3 ${../../installer}/seed.py alice /target "$(cat /etc/stark/persistence.json)"
       cmp etc/shadow /pool/@persist/etc/shadow
       grep -Fx etc/shadow /pool/@persist/.required
       test ! -e /pool/@persist/var/lib/systemd/random-seed

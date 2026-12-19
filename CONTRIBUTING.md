@@ -72,7 +72,8 @@ in local builds without staging its contents.
   e.g. `hostLabel` and `missionCenter.nix`. Prefix helper files with `_`
   to exclude them from automatic module discovery.
 - **Python** uses `snake_case` for files and functions, `PascalCase` for
-  classes and `UPPER_CASE` for constants. Name test files `test_<name>.py`.
+  classes and `UPPER_CASE` for constants. Name test files `test_<subject>.py`
+  and test functions `test_<subject>_<behavior>`, e.g. `test_update_preserves_dirty_pins`.
 
 ## Code style
 
@@ -84,11 +85,23 @@ and the relevant [guide](README.md#documentation).
 
 ## Testing
 
-For a bug fix, add a regression test under [`checks/`](checks/) when possible.
+Before adding a test, ask: **What real bug would this test catch?**
+
+Test behavior, not implementation details.
+
+- Assert the expected result, not just that a value exists.
+- Give each test a predictable outcome. Avoid conditional assertions.
+- Cover failure cases, boundary values and invalid inputs.
+- Keep expected values independent of the code being tested.
+- Avoid duplicate tests and assertions that cannot fail.
+
+For a bug fix, add a regression test [for the affected feature](checks/README.md) when possible.
+Verify that it fails before the fix and passes after.
+
 You can run a single test file from the development shell, for example
 
 ```sh
-pytest -q checks/test_stark.py
+pytest -q checks/stark/test_update.py
 ```
 
 Run `nix flake check -L` for the full flake checks. Changes to the installer
