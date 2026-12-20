@@ -4,7 +4,7 @@ let
   # Keep GPT names within 36 characters without losing distinctions after the prefix.
   hostHash = builtins.substring 0 16 (builtins.hashString "sha256" hostName);
   hostLabel = "${builtins.substring 0 12 hostName}-${hostHash}";
-  mountOptions = import ../modules/system/storage/_mounts.nix;
+  mountOptions = import ./mounts.nix;
 in
 {
   # Fresh installs supply the target; /dev/null cannot stand in for a disk.
@@ -82,6 +82,9 @@ in
               # Seed from the installed tmpfs before mounting these at boot.
               "@persist" = { };
               "@tmp" = { };
+              "@log" = { };
+              "@cache" = { };
+              "@snapshots" = { };
             };
           };
         };

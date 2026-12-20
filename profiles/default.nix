@@ -5,5 +5,6 @@
     ./agents.nix
     ./personal.nix
     ./system.nix
+    ./storage.nix
   ];
 }

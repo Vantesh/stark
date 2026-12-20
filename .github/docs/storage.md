@@ -1,125 +1,148 @@
-# Storage
+# Storage and persistence
 
-## During installation
-
-After formatting, `nixos-install` uses the selected drive for the Nix store
-and temporary build files.
-
-## What survives a reboot
-
-Stark starts with a fresh root filesystem on each boot. The following
-Btrfs subvolumes retain their contents.
-
-<table>
-  <thead>
-    <tr>
-      <th align="left" width="34%">Directory</th>
-      <th align="left" width="400">Btrfs subvolume</th>
-      <th align="left" width="800">Contents</th>
-    </tr>
-  </thead>
-  <tbody>
-    <tr>
-      <td><code>/home</code></td>
-      <td><code>@home</code></td>
-      <td>Personal files, projects and app data</td>
-    </tr>
-    <tr>
-      <td><code>/nix</code></td>
-      <td><code>@nix</code></td>
-      <td>Nix store and saved system versions</td>
-    </tr>
-    <tr>
-      <td><code>/persist</code></td>
-      <td><code>@persist</code></td>
-      <td>Accounts, machine ID, keys and selected service data</td>
-    </tr>
-    <tr>
-      <td><code>/var/tmp</code></td>
-      <td><code>@tmp</code></td>
-      <td>Temporary files, subject to <a href="#choose-a-work-directory">cleanup</a></td>
-    </tr>
-  </tbody>
-</table>
-
-Check `/etc/stark/persistence.json` to see which service directories persist.
-
-`/persist/.required` lists files needed at boot, including account files
-and `etc/machine-id`. If any are missing, [inspect from a live USB](recovery.md#inspect-from-a-live-usb).
-
-## Before rebooting
-
-`stark storage` lists unexpected files on the root filesystem.
-Use `stark storage --all` for the full list.
-
-A reboot clears `/tmp`, `/run` and the system journal. Save any logs you
-need before rebooting. For example, to save the kernel log, run
-
-```sh
-sudo journalctl -b -k > "$HOME/kernel-$(date +%s).log"
-```
-
-For a service, use `sudo journalctl -b -u UNIT` instead.
+With [`profiles.storage`](../../profiles/storage.nix), a new folder under
+`~/Projects` survives a reboot automatically. A new folder under
+`~/.local/share` needs a [persistence declaration](#declare-application-state).
+Without this profile, [your own mounts](architecture.md#profiles) determine
+what survives.
 
 ## Disk encryption
 
-LUKS encrypts the LVM pool containing swap and the Btrfs volume
-`/dev/pool/root`. The EFI partition at `/boot` is separate and unencrypted.
-Both partition labels depend on the [hostname](hosts.md#hostnames-and-partition-labels).
+The [installer](install.md) creates an unencrypted EFI partition at
+`/boot` and a LUKS2 partition containing the LVM pool `pool`. The pool
+holds `/dev/pool/swap` and the Btrfs volume `/dev/pool/root`. Both
+partition labels depend on the [hostname](hosts.md#hostnames-and-partition-labels).
 
-## Swap and hibernation
+Despite its name, `/dev/pool/root` isn't mounted at `/`. The system
+starts with a fresh `/`, `/tmp` and `/run` on every boot.
 
-Swap matches installed RAM rounded up to the next GiB, capped at 8 GiB.
-To enable hibernation and remove the cap, set
-`systemd.sleep.settings.Sleep.AllowHibernation = true;` in
-`hosts/HOSTNAME/default.nix` **before installing**.
+Seven Btrfs subvolumes keep data on disk:
 
-Rebuilds don’t resize swap. `/persist/installation.json` records the
-original size. Check `lsblk /dev/pool/swap` after adding RAM or before
-enabling hibernation on an existing installation.
+| Mount | Subvolume | Contents |
+| --- | --- | --- |
+| `/home` | `@home` | Personal files and projects |
+| `/persist` | `@persist` | Accounts, machine ID, keys and declared service and app data |
+| `/nix` | `@nix` | Nix store and system generations |
+| `/var/tmp` | `@tmp` | [Temporary work](#choose-a-work-directory) |
+| `/var/log` | `@log` | Logs from previous boots |
+| `/var/cache` | `@cache` | System caches and the user’s `~/.cache` |
+| `/.snapshots` | `@snapshots` | [Local snapshots](#local-snapshots), accessible only to root |
+
+Before restoring accounts, Stark checks all seven mounts against the
+encrypted pool and verifies the files listed in `/persist/.required`.
+Even an optional file becomes required once Stark records it there.
+If a check fails, [inspect the drive from USB](recovery.md#inspect-from-a-live-usb).
+
+## What survives a reboot
+
+**`~/.config`, `~/.local/share` and `~/.local/state` reset on reboot.**
+Undeclared files there never reach snapshots, including credentials written
+by development shells.
+
+| Label | What happens on reboot |
+| --- | --- |
+| `personal` | `/home` keeps the path, e.g. `~/.ssh`. |
+| `generated` | Home Manager recreates links to the Nix store. |
+| `durable` | Preservation mounts declared data from `/persist/home/<user>`. |
+| `disposable` | Files disappear. Copy anything you need to a personal folder first. |
+| `cache` | `@cache` keeps `~/.cache` outside snapshots. |
+| `link`, `unreadable` | Inspect manually. |
+
+**Don’t clear `/var/cache` wholesale.** `/var/cache/users/<user>` and
+`~/.cache` refer to the same files. Deleting them can remove offline
+app data that snapshots don’t cover.
+
+## Declare application state
+
+**Stop the app and back up its data outside the temporary directories
+first.** Declaring a path doesn’t move existing files.
+
+In the app’s Home Manager module, replace `NAME` with the directory it
+writes to:
+
+```nix
+persist.directories = [ "${config.xdg.dataHome}/NAME" ];
+```
+
+Persist the directory if the app replaces files by renaming them. Use
+`persist.files` for a file it updates in place. Both [options](../../modules/system/homeState.nix)
+take non-overlapping absolute paths below the three temporary directories.
+Neither changes a host without `profiles.storage`.
+
+Run `stark boot` and reboot. Check `findmnt -T ~/.local/share/NAME`
+before [restoring the data](recovery.md#restore-application-data).
+`~/.local/share/NAME` and `/persist/home/<user>/.local/share/NAME` now
+refer to the same files. `~/.local/state/NAME` still resets on reboot.
+
+## Before rebooting
+
+Copy files you need from temporary filesystems to a folder such as `~/Documents`.
+
+Use `stark storage` to inspect the root filesystem. Check the live mount
+with `findmnt -T PATH` and declared home state in `/etc/stark/home-state.json`.
+
+## Local snapshots
+
+[Restore individual files](recovery.md#restore-files-from-a-snapshot) from
+`/.snapshots/auto`. Keep a backup on another drive: losing the disk takes
+the snapshots with it.
+
+Every hour, [btrbk](../../modules/system/storage/snapshots.nix) takes separate
+read-only snapshots of `/home` and `/persist`. For each source it keeps
+the latest snapshot and the first in each of the last three hours, seven
+days and two weeks, including the current period. Periods overlap and
+missed runs leave gaps.
+
+To keep a snapshot outside automatic pruning:
+
+```sh
+sudo btrfs subvolume snapshot -r /home /.snapshots/manual/home-before-cleanup
+```
+
+Check the schedule, failures and disk usage:
+
+```sh
+systemctl list-timers stark-snapshots.timer
+sudo journalctl -u stark-snapshots.service
+sudo btrfs filesystem usage /.snapshots
+sudo btrfs filesystem du -s /.snapshots/auto
+```
+
+Retention limits age, not disk usage. `usage` covers the whole pool.
+The exclusive column in `du` excludes blocks shared with other snapshots
+or live files.
 
 ## Choose a work directory
 
-`/` and `/tmp` are separate in-memory filesystems limited to 2 GiB and
-4 GiB respectively. For larger builds, set `TMPDIR` to a private directory
-under `/var/tmp`. Cleanup removes idle files after 3 days in `/tmp` and
-30 days in `/var/tmp`.
+For builds that may exceed `/tmp` (4 GiB) or `/` (2 GiB), point `TMPDIR`
+at a private directory under `/var/tmp`. Cleanup removes idle files after
+30 days there and 3 days in `/tmp`. Only `/var/tmp` survives a reboot.
 
 ### Agent workspaces and caches
 
-`agent-run` uses the following directories.
+To give a tool the [agents profile’s](../../profiles/agents.nix) workspace
+and a private scratch session, run [`agent-run <command>`](../../modules/agents/workspace.nix).
 
-<table>
-  <thead>
-    <tr>
-      <th align="left" width="34%">Work</th>
-      <th align="left" width="1200">Location</th>
-    </tr>
-  </thead>
-  <tbody>
-    <tr>
-      <td>Workspaces and assets to keep</td>
-      <td><code>~/.local/share/agents</code> (private)</td>
-    </tr>
-    <tr>
-      <td>Temporary files</td>
-      <td><code>$TMPDIR</code>, a session directory under <code>~/.cache/agents/scratch</code></td>
-    </tr>
-    <tr>
-      <td>Reusable builds</td>
-      <td><code>~/.cache/agents/builds</code></td>
-    </tr>
-    <tr>
-      <td>Private state</td>
-      <td><code>~/.local/state/agents</code></td>
-    </tr>
-  </tbody>
-</table>
+| Work | Location |
+| --- | --- |
+| Workspaces and assets to keep | `$AGENT_DATA_HOME` (`~/.local/share/agents`) |
+| Private state | `$AGENT_STATE_HOME` (`~/.local/state/agents`) |
+| Reusable builds | `$AGENT_BUILD_HOME` (`~/.cache/agents/builds`) |
+| Temporary files | `$TMPDIR` under `~/.cache/agents/scratch` |
 
-`systemd-tmpfiles` removes scratch files after 14 idle days and skips locked
-sessions.
+Scratch files expire after 14 idle days. Cleanup skips locked sessions.
 
 ### Nix builds
 
-Nix optimizes the store weekly and removes unused builds on Sundays.
-To keep a build, give it a separate `--out-link` for the project.
+Give a build its own `--out-link` in the project to keep it through garbage
+collection. Nix optimizes the store weekly and removes unused builds on Sundays.
+
+## Swap and hibernation
+
+For hibernation, set `systemd.sleep.settings.Sleep.AllowHibernation = true;`
+in `hosts/HOSTNAME/default.nix` **before installing**. The installer sizes
+swap to RAM rounded up to a whole GiB. Without hibernation it caps swap at 8 GiB.
+
+**Rebuilds don’t resize swap.** After adding RAM or before enabling hibernation
+on an existing host, check `lsblk /dev/pool/swap`. The original size is in
+`/persist/installation.json`.

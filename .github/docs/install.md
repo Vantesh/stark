@@ -2,7 +2,8 @@
 
 > [!WARNING]
 > **Back up your data.** Installation erases the selected drive, including
-> any TPM unlock token.
+> any TPM unlock token. This layout requires a fresh install. Do not switch
+> an existing system to it. Copy your home and persistent data off the drive first.
 
 Stark requires an x86-64 machine with UEFI, an internet connection and
 52 GiB of disk space plus [swap](storage.md#swap-and-hibernation).

@@ -51,8 +51,14 @@ let
     "@nix" = "/nix";
     "@persist" = null;
     "@tmp" = null;
+    "@log" = null;
+    "@cache" = null;
+    "@snapshots" = null;
   };
 in
+assert
+  host.options ? disko && host.config.preservation.enable
+  || throw "The Stark installer requires profiles.storage in the host imports.";
 # Disko erases every disk in its input.
 assert builtins.attrNames devices.disk == [ "main" ] || throw "Expected only disk.main";
 assert devices.disk.main.content.device == disk && config.disko.rootMountPoint == rootMountPoint;
@@ -68,6 +74,7 @@ assert lib.mapAttrs (_: v: v.mountpoint) volumes == installMounts;
   system = toplevel.outPath;
   derivation = toplevel.drvPath;
   manifest = config.environment.etc."stark/persistence.json".text;
+  homeRoots = (builtins.fromJSON config.environment.etc."stark/home-preview.json".text).roots or [ ];
   script = lib.getExe destroyFormatMount;
   prepare = "${destroyFormatMount.drvPath}^out";
   sizesGiB = rec {

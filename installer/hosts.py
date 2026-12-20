@@ -81,6 +81,7 @@ def create_host(host):
 {{
   imports = [
     ./hardware.nix
+    profiles.storage
     profiles.desktop
   ];
   stark.user = "{user}";

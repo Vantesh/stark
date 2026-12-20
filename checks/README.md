@@ -9,11 +9,11 @@ in `stark storage` belongs in [stark/test_storage.py](stark/test_storage.py).
 | Directory | What it covers |
 | --- | --- |
 | [installer/](installer/) | Checkout, drive selection, erase confirmation, disk sizing, mounts, passwords and diagnostics. The VM reinstalls over an encrypted drive, boots twice and tests hibernation. |
-| [storage/](storage/) | The persistence VM checks what survives a reboot, rebuild or rollback and what happens when required files are missing. |
+| [storage/](storage/) | Ordinary homes and the persistence VM, which checks what survives a reboot, rebuild or rollback and what happens when required files are missing. |
 | [stark/](stark/) | CLI commands for configuration, updates, storage and system generations, including pruning. |
 | [agents/](agents/) | Generated instructions, launcher isolation and optional history integration. |
 | [apps/](apps/) | Shell shortcuts, desktop launchers, themes, generated settings and disabled apps. |
-| [home/](home/) | Home Manager backups during activation. |
+| [home/](home/) | Home Manager backups and persistence declarations. |
 | [system/](system/) | Nix maintenance timers. |
 
 ## Writing tests

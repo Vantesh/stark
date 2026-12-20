@@ -17,6 +17,10 @@ by default. Home Manager applies the settings for the login user.
   </thead>
   <tbody>
     <tr>
+      <td><code>profiles.storage</code></td>
+      <td><a href="storage.md">Encrypted storage and selected home state</a></td>
+    </tr>
+    <tr>
       <td><code>profiles.<wbr>shell</code></td>
       <td>Command-line tools, including <code>stark</code></td>
     </tr>
