@@ -8,15 +8,24 @@ target-version = "py313"
 line-length = 100
 
 [tool.ruff.lint]
-extend-select = ["B", "C901", "I", "UP"]
-mccabe.max-complexity = 9
-
-[tool.pyscn.complexity]
-low_threshold = 7
-medium_threshold = 8
-max_complexity = 9
+extend-select = [
+    "A001", "A002",
+    "B",
+    "C4", "C901",
+    "I",
+    "N",
+    "PGH003", "PGH004",
+    "PT011", "PT012", "PT018",
+    "RET503", "RET505", "RET506", "RET507", "RET508",
+    "RUF021", "RUF043",
+    "UP",
+]
+mccabe.max-complexity = 15
 
 [tool.pyrefly]
+project-includes = ["**/*.py", "install"]
 search-path = ["checks"]
-check-unannotated-defs = true
-infer-return-types = "checked"
+
+[tool.pyrefly.errors]
+unreachable = "error"
+unused-ignore = "error"

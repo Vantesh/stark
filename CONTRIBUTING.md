@@ -56,8 +56,12 @@ entries and host overrides together. Update the [app checks](checks/apps/).
 
 ## Code style
 
-Use `nixfmt` for Nix and `ruff format` for Python. Keep formatting changes
-local to the code you’re editing.
+Run `nix fmt` for Nix and Python, including `install`. Pass paths to limit
+formatting to the files you’re editing.
+
+Use Pyrefly’s strict preset for production Python and the default preset
+for tests. Annotate the data a caller needs to supply. Don’t add wrappers,
+casts or `Any` just to silence the checker.
 
 If you change a `stark` command, update its [shell completions](cli/)
 and the relevant [guide](README.md#documentation).

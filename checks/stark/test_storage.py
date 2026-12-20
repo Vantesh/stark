@@ -16,7 +16,7 @@ def test_inspect_requires_storage_before_sudo(tmp_path, monkeypatch, view):
     with (
         patch("os.execv") as sudo,
         patch("subprocess.check_output") as scan,
-        pytest.raises(SystemExit, match="profiles.storage"),
+        pytest.raises(SystemExit, match=r"profiles\.storage"),
     ):
         stark.main()
     sudo.assert_not_called()
@@ -195,7 +195,7 @@ def test_stale_tracks_active_policy(home, monkeypatch, capsys):
             "Unclaimed paths: 3",
         ]
         boot.unlink()
-        with pytest.raises(SystemExit, match="boot-state.json"):
+        with pytest.raises(SystemExit, match=r"boot-state\.json"):
             stark.main()
         assert not capsys.readouterr().out
     assert (root / "var/lib/old/data").exists()

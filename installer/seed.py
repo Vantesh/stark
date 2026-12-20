@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import uuid
+from collections.abc import Collection, Iterable
 from pathlib import Path
 
 STATE = json.loads(Path(__file__).with_name("state.json").read_text())
@@ -15,11 +16,11 @@ POOL_DEVICE = Path("/dev/pool/root")
 SWAP_DEVICE = Path("/dev/pool/swap")
 
 
-def output(*args):
+def output(*args: str | Path) -> str:
     return subprocess.check_output(args, text=True, stderr=subprocess.PIPE).strip()
 
 
-def login_name(value):
+def login_name(value: object) -> str:
     if (
         not isinstance(value, str)
         or not re.fullmatch(r"[a-z_][a-z0-9_-]{0,30}", value)
@@ -29,32 +30,32 @@ def login_name(value):
     return value
 
 
-def require(ok, reason):
+def require(ok: object, reason: str):
     if not ok:
         raise SystemExit(f"@stark {reason}")
 
 
-def mount_source(path, filesystem, fsroot):
+def mount_source(path: Path, filesystem: str, fsroot: str):
     fs, root, source = output("findmnt", "-nrv", "-M", path, "-o", "FSTYPE,FSROOT,SOURCE").split()
     if (fs, root) != (filesystem, fsroot):
         raise ValueError(f"Wrong mount: {path}")
     return source
 
 
-def check_pool_mount(path, subvol):
+def check_pool_mount(path: Path, subvol: str):
     source = mount_source(path, "btrfs", subvol)
     if not POOL_DEVICE.samefile(source):
         raise ValueError(f"Unexpected pool volume at {path}")
     return source
 
 
-def check_target_mounts(target):
+def check_target_mounts(target: Path):
     mount_source(target, "tmpfs", "/")
     check_pool_mount(target / "home", "/@home")
     return check_pool_mount(target / "nix", "/@nix")
 
 
-def check_home(root, user):
+def check_home(root: Path, user: str):
     home = root / "home" / user
     entries = [line.split(":") for line in (root / "etc/passwd").read_text().splitlines()]
     (account,) = [row for row in entries if row[0] == user]
@@ -69,7 +70,7 @@ def check_home(root, user):
     )
 
 
-def shadow_entries(path, accounts):
+def shadow_entries(path: Path, accounts: Collection[str]):
     require(path.resolve() == path and path.is_file(), "Unsafe shadow path")
     info = path.stat()
     require(
@@ -89,7 +90,7 @@ def shadow_entries(path, accounts):
     return entries
 
 
-def check_files(root, names):
+def check_files(root: Path, names: Iterable[str]):
     for name in names:
         path = root / relative_directory(name)
         require(
@@ -98,7 +99,7 @@ def check_files(root, names):
         )
 
 
-def state_paths(root):
+def state_paths(root: Path) -> list[str]:
     required = STATE["requiredMutable"] + STATE["requiredPersistent"]
     mid = root / "etc/machine-id"
     if mid.exists() and mid.stat().st_size:
@@ -111,13 +112,13 @@ def state_paths(root):
     return required
 
 
-def directory_mode(mode):
+def directory_mode(mode: object):
     if not isinstance(mode, str) or not re.fullmatch("[0-7]{3,4}", mode):
         raise ValueError(f"Invalid directory mode: {mode!r}")
     return int(mode, 8)
 
 
-def relative_directory(name):
+def relative_directory(name: object):
     if (
         not isinstance(name, str)
         or "\0" in name
@@ -127,7 +128,7 @@ def relative_directory(name):
     return name
 
 
-def persistence_directories(manifest):
+def persistence_directories(manifest: str) -> dict[str, int]:
     directories = json.loads(manifest)
     if not isinstance(directories, dict) or not directories:
         raise ValueError("Missing persistence directories")
@@ -139,7 +140,7 @@ def persistence_directories(manifest):
     return modes
 
 
-def credentials(root, user):
+def credentials(root: Path, user: str):
     shadow = root / "etc/shadow"
     accounts = ("root", user)
     entries = shadow_entries(shadow, accounts)
@@ -156,7 +157,7 @@ def credentials(root, user):
             require(entries[account][1].startswith("$"), "Missing password after passwd")
 
 
-def prepare_volumes(root, top):
+def prepare_volumes(root: Path, top: Path):
     modes = {"@persist": 0o700, "@tmp": 0o1777, "@log": 0o755, "@cache": 0o755, "@snapshots": 0o700}
     for name in modes:
         path = top / name
@@ -171,7 +172,7 @@ def prepare_volumes(root, top):
         (top / name).chmod(mode)
 
 
-def seed_cache(home, cache):
+def seed_cache(home: Path, cache: Path):
     users = cache / "users"
     users.mkdir(mode=0o711)
     source = home / ".cache"
@@ -188,7 +189,7 @@ def seed_cache(home, cache):
         path.chmod(0o700)
 
 
-def seed_home_roots(home, persist, roots):
+def seed_home_roots(home: Path, persist: Path, roots: Iterable[str]):
     # Installation creates Preservation mount points before tmpfs is available.
     for name in roots:
         source = home / relative_directory(name)
@@ -201,7 +202,7 @@ def seed_home_roots(home, persist, roots):
         output("mv", "-T", "--", source, dest)
 
 
-def seed(root, top, user, manifest, home_roots):
+def seed(root: Path, top: Path, user: str, manifest: str, home_roots: list[str]):
     check_pool_mount(top, "/")
     persist = top / "@persist"
     check_home(root, user)
@@ -225,7 +226,7 @@ def seed(root, top, user, manifest, home_roots):
     validate_identity(persist)
 
 
-def validate_identity(persist):
+def validate_identity(persist: Path):
     required = (persist / ".required").read_bytes()
     require(required.endswith(b"\n"), "Truncated .required")
     paths = set(required[:-1].decode().split("\n"))
@@ -237,7 +238,7 @@ def validate_identity(persist):
     require(re.fullmatch(b"[0-9a-f]{32}", mid), "Invalid persistent machine ID")
 
 
-def copy_state(root, persist, directories, required):
+def copy_state(root: Path, persist: Path, directories: dict[str, int], required: list[str]):
     for name in [*directories, *required]:
         src = root / name
         dst = persist / name

@@ -1,7 +1,6 @@
 import json
 import subprocess
 from pathlib import Path
-from unittest.mock import Mock
 
 import pytest
 
@@ -67,18 +66,21 @@ def test_disk_discovery_reports_each_rejected_drive(installer, capsys):
         {"name": "/dev/c", "type": "disk"},
         {"name": "/dev/c1", "type": "part"},
     ]
-    installer.check_target = Mock(
-        side_effect=[
-            ValueError("Active swap"),
-            subprocess.CalledProcessError(1, ["sudo", "wipefs"]),
-        ]
-    )
+
+    def reject(disk):
+        if disk == Path("/by-id/busy"):
+            raise ValueError("Active swap")
+        if disk == Path("/by-id/failed"):
+            raise subprocess.CalledProcessError(1, ["sudo", "wipefs"])
+        pytest.fail(f"Unexpected drive: {disk}")
+
+    installer.check_target = reject
     with pytest.raises(ValueError, match="No eligible whole drives"):
         installer.choose_disk()
     errors = capsys.readouterr().err
-    assert "/by-id/busy" in errors and "Active swap" in errors
-    assert "/by-id/failed" in errors and "wipefs" in errors
-    assert "/dev/c" in errors and "no persistent ID" in errors
+    assert "/by-id/busy: Active swap" in errors
+    assert "/by-id/failed: wipefs" in errors
+    assert "/dev/c: no persistent ID" in errors
 
 
 def test_lvm_discovery_requires_a_successful_report_without_pool(

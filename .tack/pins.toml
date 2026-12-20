@@ -32,12 +32,6 @@ url = "gh:nix-community/home-manager/master"
 [inputs.tooling.nix-index-database]
 url = "gh:nix-community/nix-index-database"
 
-[inputs.tooling.pyscn]
-url = "https://github.com/ludo-technologies/pyscn/releases/download/{tag}/pyscn-{version}-py3-none-manylinux_2_34_x86_64.whl"
-type = "fixed"
-tag = "v{version}"
-unpack = "file"
-
 [inputs.tooling.mise]
 url = "https://github.com/jdx/mise/releases/download/{tag}/mise-{tag}-linux-x64-musl.tar.gz"
 type = "fixed"

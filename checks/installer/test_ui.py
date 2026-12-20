@@ -18,8 +18,10 @@ def test_failure_logs_exclude_command_secrets(installer, monkeypatch, tmp_path, 
     log = next(tmp_path.glob("*/install.log"))
     text = log.read_text()
     assert log.stat().st_mode & 0o777 == 0o600
-    assert len(text.splitlines()) <= 128 and "event 149" in text
-    assert "Out of space" in text and "seed.py (exit 1)" in text
+    assert len(text.splitlines()) <= 128
+    assert "event 149" in text
+    assert "Out of space" in text
+    assert "seed.py (exit 1)" in text
     captured = capsys.readouterr()
     assert "private-value" not in text + captured.out + captured.err
 

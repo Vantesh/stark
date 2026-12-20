@@ -13,6 +13,7 @@ import time
 import tomllib
 from collections.abc import Iterator
 from pathlib import Path
+from typing import TypedDict
 
 POLICY = Path("/etc/stark")
 PERSIST = Path("/persist")
@@ -122,7 +123,7 @@ def system_generations() -> tuple[dict[int, Path], int]:
 def generation_roles(generations: dict[int, Path], profile: int) -> dict[int, list[str]]:
     active = ACTIVE.resolve(strict=True)
     booted = BOOTED.resolve(strict=True)
-    roles = {}
+    roles: dict[int, list[str]] = {}
     for number, link in generations.items():
         target = link.resolve(strict=True)
         roles[number] = []
@@ -327,14 +328,28 @@ def display_path(path: str) -> str:
     return path if path.isprintable() else repr(path)
 
 
-def read_policy(name: str) -> dict:
+class BootPolicy(TypedDict):
+    state: dict[str, list[str]]
+    mounts: dict[str, str]
+    files: list[str]
+    initrd: list[str]
+    sshHostKeys: list[str]
+
+
+class HomePolicy(TypedDict):
+    home: str
+    directories: list[dict[str, str]]
+    files: list[dict[str, str]]
+
+
+def read_policy(name: str):
     path = POLICY / name
     if not path.is_file():
         sys.exit(f"Missing {path}. This command requires profiles.storage.")
     return json.loads(path.read_text())
 
 
-def boot_policy() -> dict:
+def boot_policy() -> BootPolicy:
     boot = read_policy("boot-state.json")
     if "state" not in boot:
         sys.exit("Missing account policy in boot-state.json. Use the running system's Stark CLI.")
@@ -352,15 +367,15 @@ def inspect_root(include_saved: bool) -> None:
         print(display_path(path))
 
 
-def home_paths(user: dict) -> Iterator[tuple[str, Path]]:
+def home_paths(user: HomePolicy) -> Iterator[tuple[str, Path]]:
     for entry in user["directories"]:
         yield "directory", Path(entry["directory"])
     for entry in user["files"]:
         yield "file", Path(entry["file"])
 
 
-def system_entries(boot: dict) -> Iterator[tuple[str, Path]]:
-    directories = read_policy("persistence.json")
+def system_entries(boot: BootPolicy) -> Iterator[tuple[str, Path]]:
+    directories: dict[str, str] = read_policy("persistence.json")
     for kind, paths in (("directory", directories), ("file", boot["files"])):
         for path in paths:
             when = "initrd " if path in boot["initrd"] else ""
@@ -370,7 +385,7 @@ def system_entries(boot: dict) -> Iterator[tuple[str, Path]]:
         yield "SSH host key", Path(name + ".pub")
 
 
-def persistence_entries(boot: dict) -> Iterator[tuple[str, Path]]:
+def persistence_entries(boot: BootPolicy) -> Iterator[tuple[str, Path]]:
     yield from system_entries(boot)
     state = boot["state"]
     for key in ("requiredMutable", "optionalMutable", "requiredPersistent", "optionalPersistent"):
@@ -438,12 +453,12 @@ def home_label(fd: int, path: Path, mode: int, generated: set[Path], label: str)
 
 
 def inspect_home() -> None:
-    users = read_policy("home-state.json")["users"]
+    users: dict[str, HomePolicy] = read_policy("home-state.json")["users"]
     home = Path.home()
     user = next((u for u in users.values() if Path(u["home"]) == home), None)
     if not user:
         sys.exit(f"No home policy for {home}.")
-    preview = read_policy("home-preview.json")
+    preview: dict[str, list[str]] = read_policy("home-preview.json")
     generated = set(map(Path, preview["generated"]))
     roots = set(map(Path, preview["roots"]))
     durable = {path for _, path in home_paths(user)}

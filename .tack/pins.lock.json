@@ -21,7 +21,6 @@
     "noctaliaTemplates": "github:noctalia-dev/community-templates",
     "ponytail": "https://registry.npmjs.org/@dietrichgebert/ponytail/-/{tag}",
     "preservation": "github:nix-community/preservation",
-    "pyscn": "https://github.com/ludo-technologies/pyscn/releases/download/{tag}/pyscn-{version}-py3-none-manylinux_2_34_x86_64.whl",
     "safe-rm": "github:fishingline/safe-rm",
     "sonora": "github:sonorahq/sonora/stable",
     "watt": "github:NotAShelf/watt/v2.0.0-rc2"
@@ -233,14 +232,6 @@
     "narHash": "sha256-s/A2rSO2Ndf8Y5yiouesnI/3Zkn9pmVGF2NxFxOUvx8=",
     "lastModified": 1792953443,
     "public": true
-  },
-  "pyscn": {
-    "type": "fixed",
-    "url": "https://github.com/ludo-technologies/pyscn/releases/download/v1.33.4/pyscn-1.33.4-py3-none-manylinux_2_34_x86_64.whl",
-    "sha256": "sha256-V/o54qCrm4yC/ytLto8IjZelG7teAe1iY8Ejojt6cJg=",
-    "unpack": "file",
-    "tag": "v1.33.4",
-    "version": "1.33.4"
   },
   "safe-rm": {
     "type": "github",

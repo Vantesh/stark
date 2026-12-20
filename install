@@ -11,8 +11,10 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+from collections.abc import Collection
 from contextlib import contextmanager
 from pathlib import Path
+from typing import TypedDict
 
 from installer import seed, ui
 from installer.hosts import NIX, create_host, require_host, saved_hosts
@@ -24,6 +26,27 @@ TARGET = Path("/run/stark-install")
 
 
 run = ui.run
+
+
+Disk = TypedDict(
+    "Disk",
+    {"size": int, "model": str | None, "serial": str | None, "maj:min": str, "disk-seq": int},
+)
+
+
+class Plan(TypedDict):
+    user: str
+    substituters: list[str]
+    keys: list[str]
+    target: str
+    system: str
+    derivation: str
+    manifest: str
+    homeRoots: list[str]
+    script: str
+    prepare: str
+    sizesGiB: dict[str, int]
+    labels: dict[str, str]
 
 
 def check_install_prerequisites():
@@ -55,11 +78,11 @@ def ram_gib():
     return (int(ram[1]) + 1024**2 - 1) // 1024**2
 
 
-def block_devices(columns, *devices):
+def block_devices(columns: str, *devices: Path):
     return json.loads(seed.output("lsblk", "-Jbdp", "-o", columns, *devices))["blockdevices"]
 
 
-def check_disk_usage(disk):
+def check_disk_usage(disk: Path):
     columns = "PATH,TYPE,FSTYPE,MOUNTPOINTS"
     usage = json.loads(seed.output("sudo", "lsblk", "-Jlp", "-o", columns, disk))["blockdevices"]
     if not usage or usage[0]["type"] != "disk":
@@ -75,7 +98,7 @@ def check_disk_usage(disk):
         raise ValueError("The target contains an LVM or ZFS member.")
 
 
-def check_target(disk, minimum_gib=0):
+def check_target(disk: Path, minimum_gib: int = 0) -> Disk:
     devices = block_devices("TYPE,MAJ:MIN,DISK-SEQ,SIZE,MODEL,SERIAL", disk)
     if len(devices) != 1 or devices[0]["type"] != "disk":
         raise ValueError(f"Configured target is not a whole disk: {disk}")
@@ -123,13 +146,13 @@ def choose_disk():
     return candidates[int(selection) - 1]
 
 
-def describe_disk(disk, identity):
+def describe_disk(disk: Path, identity: Disk):
     model = identity["model"] or "unknown model"
     serial = identity["serial"] or "no serial"
     return f"{disk}  {identity['size'] / GIB:.1f} GiB, {ascii(model)[1:-1]}, {ascii(serial)[1:-1]}"
 
 
-def recheck_target(disk, identity, minimum, labels):
+def recheck_target(disk: Path, identity: Disk, minimum: int, labels: Collection[str]):
     if check_target(disk, minimum) != identity:
         raise ValueError("Disk identity changed; cancelling.")
     partitions = json.loads(seed.output("lsblk", "-Jlp", "-o", "PATH,PKNAME,PARTLABEL"))
@@ -142,7 +165,7 @@ def recheck_target(disk, identity, minimum, labels):
             )
 
 
-def prepare_tools(plan, source, nix_config, build_link):
+def prepare_tools(plan: Plan, source: Path, nix_config: str, build_link: Path):
     # Only Disko requests ^out. Keep the system recipe and source alive until installation ends.
     run(
         "sudo",
@@ -162,7 +185,7 @@ def prepare_tools(plan, source, nix_config, build_link):
         raise ValueError("Missing executable Disko script.")
 
 
-def validate_plan(disk, plan):
+def validate_plan(disk: Path, plan: Plan):
     if plan["target"] != str(disk):
         raise ValueError("Target changed during evaluation.")
     sizes = plan["sizesGiB"]
@@ -173,7 +196,15 @@ def validate_plan(disk, plan):
     return esp, swap, minimum
 
 
-def confirm_target(host, disk, identity, plan, source, nix_config, build_link):
+def confirm_target(
+    host: str,
+    disk: Path,
+    identity: Disk,
+    plan: Plan,
+    source: Path,
+    nix_config: str,
+    build_link: Path,
+):
     esp, swap, minimum = validate_plan(disk, plan)
     labels = plan["labels"].values()
     check_fresh_names()
@@ -201,7 +232,7 @@ def confirm_target(host, disk, identity, plan, source, nix_config, build_link):
 
 
 @contextmanager
-def checkout_archive(host_dir):
+def checkout_archive(host_dir: Path):
     ui.note("Prepare local main checkout")
     with tempfile.TemporaryDirectory() as temporary:
         checkout = Path(temporary) / "checkout"
@@ -245,7 +276,7 @@ def checkout_archive(host_dir):
         yield source, checkout, added_host
 
 
-def deliver_checkout(target, user, checkout):
+def deliver_checkout(target: Path, user: str, checkout: Path):
     # Extract as the installed user, then publish without replacing an existing checkout.
     script = """\
 set -eu
@@ -270,7 +301,7 @@ mv -T --update=none-fail -- "$stage" stark
         raise subprocess.CalledProcessError(extract.returncode, args)
 
 
-def evaluate(source, host, disk):
+def evaluate(source: Path, host: str, disk: Path) -> Plan:
     for required in ("installer/seed.py", "installer/state.json"):
         if not (source / required).is_file():
             raise ValueError(f"Missing {required} on main. Update main before installing.")
@@ -281,7 +312,7 @@ def evaluate(source, host, disk):
     return json.loads(seed.output(*NIX, "eval", "--json", profile, "--apply", apply))
 
 
-def install(host, disk, identity):
+def install(host: str, disk: Path, identity: Disk):
     host_dir = Path("hosts") / host
     with (
         checkout_archive(host_dir) as (source, checkout, generated),
@@ -313,7 +344,7 @@ def install(host, disk, identity):
         print("Remove the USB when restarting. Reboot when ready: sudo reboot")
 
 
-def check_ancestry(device, types, label, identity):
+def check_ancestry(device: str | Path, types: list[str], label: str, identity: Disk):
     columns = "TYPE,MAJ:MIN,DISK-SEQ,PARTLABEL,MOUNTPOINTS"
     chain = json.loads(seed.output("lsblk", "-Jsl", "-o", columns, device))["blockdevices"]
     if (
@@ -326,7 +357,7 @@ def check_ancestry(device, types, label, identity):
     return chain
 
 
-def verify_mounts(target, identity, labels):
+def verify_mounts(target: Path, identity: Disk, labels: dict[str, str]):
     device = seed.check_target_mounts(target)
     esp = seed.mount_source(target / "boot", "vfat", "/")
     check_ancestry(esp, ["part", "disk"], labels["ESP"], identity)
@@ -337,7 +368,7 @@ def verify_mounts(target, identity, labels):
         raise ValueError("Expected active swap in the same encrypted pool as /nix and /home.")
 
 
-def prepare_storage(identity, plan):
+def prepare_storage(identity: Disk, plan: Plan):
     ui.heading("Encrypt and mount")
     print("  LUKS disk passphrase - enter twice. Keep it for unlocking this drive.")
     run("sudo", "mkdir", "-m", "0700", TARGET)
@@ -356,7 +387,7 @@ def prepare_storage(identity, plan):
         raise
 
 
-def install_system(target, plan, nix_config):
+def install_system(target: Path, plan: Plan, nix_config: str):
     ui.note("Copy evaluated recipe to target store")
     tmp = target / "nix"
     config = f"{nix_config}\nbuild-dir = {tmp}\nmin-free = 0"
@@ -390,7 +421,7 @@ def install_system(target, plan, nix_config):
         )
 
 
-def seed_system(target, plan, source, user):
+def seed_system(target: Path, plan: Plan, source: Path, user: str):
     manifest = seed.output(
         "sudo",
         "chroot",

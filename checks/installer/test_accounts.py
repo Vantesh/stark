@@ -80,7 +80,7 @@ def test_persisted_identity_must_pass_boot_checks(installer, tmp_path):
     (tmp_path / "etc/machine-id").write_text("a" * 32 + "\n")
     seed.validate_identity(tmp_path)
     required.write_text(required.read_text().replace("etc/shadow\n", ""))
-    with pytest.raises(SystemExit, match="Invalid .required"):
+    with pytest.raises(SystemExit, match=r"Invalid \.required"):
         seed.validate_identity(tmp_path)
     required.write_text("\n".join(names) + "\n")
     shadow = tmp_path / "etc/shadow"

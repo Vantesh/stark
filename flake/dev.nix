@@ -2,7 +2,6 @@
   inputs,
   mkHost,
   lib,
-  pins,
   ...
 }:
 {
@@ -27,17 +26,6 @@
         (pkgs.python3.withPackages (ps: [ ps.pytest ]))
         pkgs.ruff
         pkgs.pyrefly
-        (pkgs.stdenvNoCC.mkDerivation {
-          pname = "pyscn";
-          version = pins._meta.pyscn.version;
-          src = pins.pyscn;
-          nativeBuildInputs = [
-            pkgs.unzip
-            pkgs.autoPatchelfHook
-          ];
-          unpackPhase = "unzip $src pyscn/bin/pyscn-linux-amd64";
-          installPhase = "install -Dm755 pyscn/bin/pyscn-linux-amd64 $out/bin/pyscn";
-        })
       ];
       nixLinters = [
         pkgs.nixfmt
@@ -47,6 +35,8 @@
     in
     {
       devShells.default = pkgs.mkShell {
+        # Type-check the kitten against the packaged terminal's Python interface.
+        PYTHONPATH = "${pkgs.kitty.src}";
         packages =
           pythonTools
           ++ nixLinters
@@ -63,7 +53,20 @@
             '')
           ];
       };
-      formatter = pkgs.nixfmt-tree;
+      formatter = pkgs.nixfmt-tree.override {
+        runtimeInputs = [ pkgs.ruff ];
+        settings.formatter = {
+          nixfmt.excludes = [ ".tack/default.nix" ];
+          ruff = {
+            command = "ruff";
+            options = [ "format" ];
+            includes = [
+              "*.py"
+              "install"
+            ];
+          };
+        };
+      };
 
       checks =
         import ../checks {
@@ -106,8 +109,10 @@
                 files+=("$TMPDIR/install.py")
                 ruff check --no-cache --config pyproject.toml "''${files[@]}"
                 ruff format --check --no-cache --config pyproject.toml "''${files[@]}"
-                pyrefly check --config pyproject.toml "''${files[@]}"
-                pyscn check "''${files[@]}"
+                # TODO: Once Nixpkgs ships Pyrefly >= 1.5.2, set strict, the checks/** default
+                # override and invalid-format-spec in pyproject.toml. Run Pyrefly once; keep linting in Ruff.
+                pyrefly check --preset strict --project-excludes 'checks/**' --search-path ${pkgs.kitty.src}
+                pyrefly check checks
                 python3 -B -m pytest -q -p no:cacheprovider checks
                 touch "$out"
               '';

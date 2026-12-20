@@ -13,7 +13,7 @@ if any(not name.endswith(".nix") or "/" in name for name in HOST["files"]):
     raise SystemExit("Invalid host filenames in installer/host.json.")
 
 
-def valid_host(directory):
+def valid_host(directory: Path):
     return (
         re.fullmatch(HOST["hostname"], directory.name) is not None
         and not directory.is_symlink()
@@ -25,7 +25,7 @@ def valid_host(directory):
     )
 
 
-def require_host(directory, location):
+def require_host(directory: Path, location: str):
     if not valid_host(directory):
         raise ValueError(
             f"Invalid host hosts/{directory.name} {location}. "
@@ -54,7 +54,7 @@ def state_version():
     return release
 
 
-def create_host(host):
+def create_host(host: str):
     if not re.fullmatch(HOST["hostname"], host):
         raise ValueError("Invalid hostname.")
     directory = Path("hosts") / host

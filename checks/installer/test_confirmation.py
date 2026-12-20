@@ -44,7 +44,8 @@ def confirm(installer, tmp_path, monkeypatch, probe_output):
     probe_output.side_effect = [disk_usage(), SIGNATURES, PARTITIONS] * 2
 
     def run(*args):
-        assert str(SCRIPT) not in args and "--yes-wipe-all-disks" not in args
+        assert str(SCRIPT) not in args
+        assert "--yes-wipe-all-disks" not in args
 
     installer.run = run
     installer.check_fresh_names = lambda: None
