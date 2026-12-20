@@ -6,7 +6,7 @@ requirements = ["systemctl"]
 [source]
 command = [
   { name = "Active", run = "systemctl list-units --type=service --no-pager --no-legend --plain" },
-  { name = "All",    run = "systemctl list-units --type=service --all --no-pager --no-legend --plain" },
+  { name = "Loaded", run = "systemctl list-units --type=service --all --no-pager --no-legend --plain" },
 ]
 display = "{split: :0}"
 
