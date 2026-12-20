@@ -11,17 +11,27 @@ let
   target = pins.nixpkgs.lib.nixosSystem {
     system = "x86_64-linux";
     modules = [
-      (import ../../modules/system/storage { inherit pins; }).flake.modules.nixos.system
+      (import ../../profiles/storage.nix { inherit pins; }).flake.modules.nixos.storage
       (import ../../modules/system/boot.nix { inherit pins; }).flake.modules.nixos.system
       (import ../../modules/system/nix.nix).flake.modules.nixos.system
       (import ./guest.nix { inherit pins; }).flake.modules.nixos.desktop
       pins.home-manager.nixosModules.home-manager
+      (import ../../modules/system/preservation.nix { inherit pins; }).flake.modules.nixos.system
+      { options.stark.user = lib.mkOption { default = "alice"; }; }
       (pins.nixpkgs.outPath + "/nixos/modules/profiles/qemu-guest.nix")
       {
         config = {
           disko.devices.disk.main.device = lib.mkForce "/dev/disk/by-id/virtio-target";
           disko.devices.lvm_vg.pool.lvs.swap.size = "${toString ramGiB}G";
           networking.hostName = "atlas";
+          home-manager = {
+            useGlobalPkgs = true;
+            useUserPackages = true;
+            sharedModules = [
+              (import ../../modules/system/homeState.nix).flake.modules.homeManager.home
+              { home.stateVersion = lib.trivial.release; }
+            ];
+          };
           system.stateVersion = lib.trivial.release;
           users.users.alice = {
             isNormalUser = true;
@@ -41,9 +51,11 @@ let
       ../../install
       ../../installer
       ../../flake
+      ../../profiles/storage.nix
       ../../modules/home.nix
-      ../../modules/system/homeState.nix
       ../../modules/system/storage
+      ../../modules/system/homeState.nix
+      ../../modules/system/preservation.nix
       ../../modules/system/boot.nix
       ../../modules/system/nix.nix
     ];
@@ -123,15 +135,15 @@ pkgs.testers.runNixOSTest {
       cp -r ${source} /root/project
       cd /root/project
       chmod -R u+w .
-      mkdir profiles
       cp ${./guest.nix} profiles/desktop.nix
       echo '{
         imports = [
           ../modules/home.nix
           ../modules/system/boot.nix
           ../modules/system/homeState.nix
+          ../modules/system/preservation.nix
           ../modules/system/nix.nix
-          ../modules/system/storage
+          ./storage.nix
           ./desktop.nix
         ];
       }' > profiles/default.nix
@@ -232,15 +244,18 @@ pkgs.testers.runNixOSTest {
       test -d ".$system"
       test ! -e "$system"
       test "$(findmnt -nr -M "$PWD" -o FSTYPE)" = tmpfs
-      if mountpoint -q persist || mountpoint -q var/tmp; then exit 1; fi
+      for path in persist var/tmp var/log var/cache .snapshots; do
+        if mountpoint -q "$path"; then exit 1; fi
+      done
       touch etc/seed
       mount --mkdir -o subvolid=5 /dev/pool/root /mnt
       cd /mnt
-      test "$(echo @*)" = "@home @nix @persist @tmp"
+      test "$(echo @*)" = "@cache @home @log @nix @persist @snapshots @tmp"
     """, timeout=timedelta(minutes=15))
     def identity(prefix: str) -> str:
         return f"cat {prefix}/etc/machine-id; grep '^alice:' {prefix}/etc/passwd {prefix}/etc/shadow -h | sha256sum"
 
+    live.succeed("test ! -e /mnt/@home/alice/.local/state", "test -d /mnt/@persist/home/alice/.local/state/nix")
     seeded = live.succeed(identity("/mnt/@persist"))
     live.succeed("umount /mnt")
     previous = live
@@ -261,6 +276,19 @@ pkgs.testers.runNixOSTest {
           test "$(findmnt -nr -M /nix -o FSROOT)" = /@nix
           test "$(findmnt -nr -M /persist -o FSROOT)" = /@persist
           test "$(findmnt -nr -M /var/tmp -o FSROOT)" = /@tmp
+          test "$(findmnt -nr -M /var/log -o FSROOT)" = /@log
+          test "$(findmnt -nr -M /var/cache -o FSROOT)" = /@cache
+          test "$(findmnt -nr -M /home/alice/.cache -o FSROOT)" = /@cache/users/alice
+          for path in .config --help .local/state; do
+            test "$(findmnt -nr -M /home/alice/$path -o FSTYPE)" = tmpfs
+          done
+          test /home/alice/.local/state/nix -ef /persist/home/alice/.local/state/nix
+          test /home/alice/.local/state/bash/history -ef /persist/home/alice/.local/state/bash/history
+          test ! -e /home/alice/.config/session
+          test "$(findmnt -nr -M /.snapshots -o FSROOT)" = /@snapshots
+          test "$(stat -c %U:%a /home/alice/.cache)" = alice:700
+          test "$(stat -c %u:%g:%a /.snapshots)" = 0:0:700
+          test "$(stat -c %u:%g:%a /var/log)" = 0:0:755
           test "$(readlink -f /dev/pool/swap)" = "$(readlink -f $(swapon --noheadings --show=NAME))"
           swap=$(lsblk -bdno SIZE /dev/pool/swap)
           test "$swap" = "${toString (ramGiB * 1024 * 1024 * 1024)}"
@@ -269,7 +297,6 @@ pkgs.testers.runNixOSTest {
           test -s /persist/.required
           while read -r path; do test -s "/persist/$path"; done </persist/.required
           cd /home/alice/Projects/stark
-          test "$(stat -c %U .)" = alice
           src=/run/current-system/src
           test -L "$src"
           test ! -e "$src/.git"
@@ -291,11 +318,11 @@ pkgs.testers.runNixOSTest {
               test -x "$before/bin/switch-to-configuration"
               test -s "$before/src/flake.nix"
             """)
-            current.succeed("touch /etc/first")
+            current.succeed("touch /etc/first /home/alice/.config/session")
             current.execute("systemctl hibernate >&2 &", check_return=False)
             current.wait_for_shutdown(timeout=timedelta(seconds=90))
             current.start()
-            current.succeed("test -f /etc/first")
+            current.succeed("test -f /etc/first", "test -f /home/alice/.config/session")
         previous = current
   '';
 }

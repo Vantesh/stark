@@ -7,20 +7,24 @@ let
   # Exercise a second user without Jarvis's personal profile.
   desktop = { profiles, ... }: {
     imports = [
+      profiles.storage
       profiles.desktop
       profiles.agents
       (import ../profiles/apps.nix { } {
-        probe = {
+        probe = { config, ... }: {
           xdg.configFile."probe/settings".text = "managed";
           xdg.mimeApps.defaultApplications."application/x-stark-probe" = [ "probe.desktop" ];
           desktop.bindings."Super+F17" = {
             command = "true";
             description = "Probe";
           };
+          persist.directories = [ "${config.xdg.dataHome}/probe" ];
+          persist.files = [ "${config.xdg.stateHome}/probe-token" ];
         };
       })
     ];
     stark.user = "alice";
+    home-manager.users.alice.xdg.dataHome = "/home/alice/.data";
     system.stateVersion = lib.trivial.release;
   };
   host = mkHost "atlas" [
@@ -47,8 +51,18 @@ in
 {
   agent-launch = import ./agents/launch.nix { inherit pkgs host; };
   backups = import ./home/backups.nix { inherit pkgs home; };
+  home-state = import ./home/state.nix {
+    host = enabled;
+    inherit
+      config
+      mkHost
+      lib
+      pkgs
+      ;
+  };
   disabled-apps = builtins.seq config.system.build.toplevel.drvPath pkgs.emptyFile;
   installer-sizing = import ./installer/sizing.nix { inherit host pkgs; };
+  ordinary-home = import ./storage/ordinary.nix { inherit mkHost lib pkgs; };
   hyprland-config = config.system.build.hyprlandCheck;
   hyprland-enabled = enabled.config.system.build.hyprlandCheck;
   nix-maintenance = import ./system/maintenance.nix { inherit config lib pkgs; };

@@ -4,6 +4,7 @@
     ./hardware.nix
     ./monitors.nix
     ./power.nix
+    profiles.storage
     profiles.desktop
     profiles.personal
     profiles.agents

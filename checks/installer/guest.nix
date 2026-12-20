@@ -29,6 +29,11 @@
       powerManagement.powerDownCommands = "systemctl --no-block stop backdoor.service";
       powerManagement.resumeCommands = "systemctl --no-block restart backdoor.service";
       programs.fish.enable = true;
+      home-manager.users.alice = {
+        persist.files = [ "/home/alice/.local/state/bash/history" ];
+        # The seed command must treat this as a directory, not an option.
+        xdg.dataHome = "/home/alice/--help";
+      };
       nix.settings.extra-substituters = lib.mkForce [ ];
       environment.systemPackages = with pkgs; [
         git

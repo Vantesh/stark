@@ -13,7 +13,7 @@
 
 Use a unique lowercase hostname, e.g. `jarvis`, `friday` or `dum-e`.
 The directory name determines both `networking.hostName` and the
-[partition labels](../../installer/disk.nix).
+[partition labels](../../modules/system/storage/disk.nix).
 
 **Keep the hostname after installation.** Renaming the directory leaves
 the disk labels unchanged and can prevent the system from booting.
@@ -40,7 +40,7 @@ release (`YY.MM`). Keep `system.stateVersion` unchanged on upgrades.
 ```nix
 { profiles, ... }:
 {
-  imports = [ ./hardware.nix profiles.shell ];
+  imports = [ ./hardware.nix profiles.storage profiles.shell ];
   stark.user = "LOGIN";
   system.stateVersion = "YY.MM";
 }

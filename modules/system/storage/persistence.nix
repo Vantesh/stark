@@ -1,14 +1,28 @@
-pins:
 {
   config,
   lib,
+  options,
   pkgs,
   ...
 }:
 let
   device = config.fileSystems."/home".device;
-  mountOptions = import ./_mounts.nix;
+  mountOptions = import ./mounts.nix;
+  volumes = {
+    "/persist" = "@persist";
+    "/var/tmp" = "@tmp";
+    "/var/log" = "@log";
+    "/var/cache" = "@cache";
+    "/.snapshots" = "@snapshots";
+  };
+  required = volumes // {
+    "/home" = "@home";
+    "/nix" = "@nix";
+  };
   inherit (config.preservation.preserveAt."/persist") directories files;
+  initrdPaths =
+    map (f: f.file) (lib.filter (f: f.inInitrd) files)
+    ++ map (d: d.directory) (lib.filter (d: d.inInitrd) directories);
   state = lib.importJSON ../../../installer/state.json;
   mutable = state.requiredMutable ++ state.optionalMutable;
   mutableArgs = lib.escapeShellArgs mutable;
@@ -58,23 +72,21 @@ let
   '';
 in
 {
-  imports = [ pins.preservation.nixosModules.default ];
+  imports = [ ./home.nix ];
   config = {
-    fileSystems = {
-      "/home".neededForBoot = true;
-      "/persist" = {
+    services.openssh.hostKeys = lib.mkDefault (
+      map (key: key // { path = "/persist${key.path}"; }) options.services.openssh.hostKeys.default
+    );
+    fileSystems =
+      lib.mapAttrs (_: name: {
         inherit device;
         fsType = "btrfs";
-        options = mountOptions ++ [ "subvol=@persist" ];
+        options = mountOptions ++ [ "subvol=${name}" ];
         neededForBoot = true;
+      }) volumes
+      // {
+        "/home".neededForBoot = true;
       };
-      "/var/tmp" = {
-        inherit device;
-        fsType = "btrfs";
-        options = mountOptions ++ [ "subvol=@tmp" ];
-        neededForBoot = true;
-      };
-    };
     preservation = {
       enable = true;
       preserveAt."/persist" = {
@@ -107,21 +119,31 @@ in
         ];
       };
     };
-    # Seed the same directories that this host will mount at boot.
-    environment.etc."stark/persistence.json".text = builtins.toJSON (
-      lib.listToAttrs (map (d: lib.nameValuePair d.directory d.mode) directories)
-    );
-    # Replace only systemd's two age rules. Keep its private-directory exclusions.
-    environment.etc."tmpfiles.d/tmp.conf".text = ''
-      d /tmp 1777 root root 3d
-      d /var/tmp 1777 root root 30d
-    '';
+    environment.etc = {
+      # Seed the same directories that this host will mount at boot.
+      "stark/persistence.json".text = builtins.toJSON (
+        lib.listToAttrs (map (d: lib.nameValuePair d.directory d.mode) directories)
+      );
+      "stark/boot-state.json".text = builtins.toJSON {
+        inherit state;
+        mounts = required;
+        files = map (f: f.file) files;
+        initrd = initrdPaths;
+        sshHostKeys = lib.optionals config.services.openssh.enable (
+          map (key: lib.removePrefix "/persist/" key.path) (
+            lib.filter (key: lib.hasPrefix "/persist/" key.path) config.services.openssh.hostKeys
+          )
+        );
+      };
+      # Replace only systemd's two age rules. Keep its private-directory exclusions.
+      "tmpfiles.d/tmp.conf".text = ''
+        d /tmp 1777 root root 3d
+        d /var/tmp 1777 root root 30d
+      '';
+    };
     boot.initrd.systemd = {
       storePaths = [ "${pkgs.util-linux}/bin/findmnt" ];
-      targets.initrd.unitConfig.RequiresMountsFor = map (path: "/sysroot${path}") (
-        map (f: f.file) (builtins.filter (f: f.inInitrd) files)
-        ++ map (d: d.directory) (builtins.filter (d: d.inInitrd) directories)
-      );
+      targets.initrd.unitConfig.RequiresMountsFor = map (path: "/sysroot${path}") initrdPaths;
       # All persistent mounts are below sysroot, which no longer waits for the pool.
       services.systemd-hibernate-resume = {
         requiredBy = [ "sysroot.mount" ];
@@ -138,8 +160,7 @@ in
           "initrd.target"
           "systemd-tmpfiles-setup-sysroot.service"
         ];
-        requires = [ "sysroot-persist.mount" ];
-        after = [ "sysroot-persist.mount" ];
+        unitConfig.RequiresMountsFor = map (path: "/sysroot${path}") (builtins.attrNames required);
         serviceConfig = {
           Type = "oneshot";
           StandardError = "journal+console";
@@ -155,8 +176,24 @@ in
             test -f "persist/$1" && test -s "persist/$1" || fail "Missing persistent $1"
             test "$(realpath "persist/$1")" = "/sysroot/persist/$1" || fail "Unsafe path: $1"
           }
-          test "$(${pkgs.util-linux}/bin/findmnt -nr -M /sysroot/persist -o FSROOT)" = /@persist ||
-            fail "Expected @persist at /sysroot/persist"
+          check_mount() {
+            local fs root source
+            read -r fs root source < <(${pkgs.util-linux}/bin/findmnt -nrv -M "/sysroot$1" -o FSTYPE,FSROOT,SOURCE) &&
+              [[ $fs == btrfs && $root == "/$2" && $source -ef ${device} ]] ||
+              fail "Expected $2 at /sysroot$1"
+          }
+          ${lib.concatStringsSep "\n" (
+            lib.mapAttrsToList (path: name: "check_mount ${path} ${name}") required
+          )}
+          test "$(stat -c %u:%g:%a .snapshots)" = 0:0:700 || fail "Unsafe snapshot directory"
+          user=${lib.escapeShellArg config.stark.user}
+          cache="var/cache/users/$user"
+          home="home/$user"
+          test "$(realpath "$cache")" = "/sysroot/$cache" &&
+            test "$(realpath "$home/.cache")" = "/sysroot/$home/.cache" &&
+            test "$(stat -c %u:%a "$cache")" = "$(stat -c %u "$home"):700" ||
+            fail "Unsafe user cache"
+          mount --bind "$cache" "$home/.cache" || fail "Cannot bind user cache"
           check_file .required
           declare -A checked
           while IFS= read -r name; do

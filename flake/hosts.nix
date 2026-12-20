@@ -21,6 +21,7 @@ let
           shell
           agents
           personal
+          storage
           ;
         desktop.imports = [
           nixos.desktop

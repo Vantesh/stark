@@ -13,13 +13,14 @@
       };
     };
 
-  flake.modules.nixos.system =
+  flake.modules.nixos.storage =
     { config, lib, ... }:
     {
       imports = [
         pins.disko.nixosModules.disko
-        ../../../installer/disk.nix
-        (import ./_persistence.nix pins)
+        ../modules/system/storage/disk.nix
+        ../modules/system/storage/persistence.nix
+        ../modules/system/storage/snapshots.nix
       ];
 
       boot.tmp = {

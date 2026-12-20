@@ -4,7 +4,21 @@ let
   hibernating = host.extendModules {
     modules = [ { systemd.sleep.settings.Sleep.AllowHibernation = true; } ];
   };
+  extraDisk = host.extendModules {
+    modules = [
+      {
+        disko.devices.disk.data = {
+          device = "/dev/vdb";
+          type = "disk";
+          content.type = "gpt";
+        };
+      }
+    ];
+  };
 in
+# Disko wipes all configured disks, even if the user confirmed only one.
+assert extraDisk.config.disko.devices.disk.data.device == "/dev/vdb";
+assert !(builtins.tryEval (sizesGiB 32 extraDisk)).success;
 assert
   sizesGiB 4 host == {
     esp = 5;

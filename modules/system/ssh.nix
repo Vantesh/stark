@@ -1,16 +1,9 @@
 {
   flake.modules = {
-    nixos.system = { options, lib, ... }: {
-      services.openssh = {
-        hostKeys = lib.mkDefault (
-          map (key: key // { path = "/persist${key.path}"; }) options.services.openssh.hostKeys.default
-        );
-        settings = {
-          PasswordAuthentication = false;
-          KbdInteractiveAuthentication = false;
-          PermitRootLogin = "no";
-        };
-      };
+    nixos.system.services.openssh.settings = {
+      PasswordAuthentication = false;
+      KbdInteractiveAuthentication = false;
+      PermitRootLogin = "no";
     };
 
     homeManager.shell = {

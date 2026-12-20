@@ -156,26 +156,65 @@ def credentials(root, user):
             require(entries[account][1].startswith("$"), "Missing password after passwd")
 
 
-def seed(root, top, user, manifest):
-    check_pool_mount(top, "/")
-    persist = top / "@persist"
-    tmp = top / "@tmp"
-    for path in (persist, tmp):
+def prepare_volumes(root, top):
+    modes = {"@persist": 0o700, "@tmp": 0o1777, "@log": 0o755, "@cache": 0o755, "@snapshots": 0o700}
+    for name in modes:
+        path = top / name
         require(path.resolve() == path and not any(path.iterdir()), f"Collision: {path}")
         output("btrfs", "subvolume", "show", path)
-    persist.chmod(0o700)
+    for name, mode in modes.items():
+        if name in ("@tmp", "@log", "@cache"):
+            source = root / "var" / name[1:]
+            if source.exists():
+                output("cp", "-a", "--", f"{source}/.", top / name)
+        os.chown(top / name, 0, 0)
+        (top / name).chmod(mode)
+
+
+def seed_cache(home, cache):
+    users = cache / "users"
+    users.mkdir(mode=0o711)
+    source = home / ".cache"
+    private = users / home.name
+    if source.exists() or source.is_symlink():
+        require(source.is_dir() and not source.is_symlink(), "Unsafe user cache")
+        output("mv", "-T", "--", source, private)
+    else:
+        private.mkdir(mode=0o700)
+    source.mkdir(mode=0o700)
+    owner = home.stat()
+    for path in (source, private):
+        os.chown(path, owner.st_uid, owner.st_gid)
+        path.chmod(0o700)
+
+
+def seed_home_roots(home, persist, roots):
+    # Installation creates Preservation mount points before tmpfs is available.
+    for name in roots:
+        source = home / relative_directory(name)
+        require(source.resolve() == source, f"Unsafe XDG root: {source}")
+        if not source.exists():
+            continue
+        dest = persist / "home" / home.name / name
+        require(source.is_dir() and not dest.exists(), f"Unexpected XDG root: {source}")
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        output("mv", "-T", "--", source, dest)
+
+
+def seed(root, top, user, manifest, home_roots):
+    check_pool_mount(top, "/")
+    persist = top / "@persist"
     check_home(root, user)
-    credentials(root, user)
-    required = state_paths(root)
     directories = persistence_directories(manifest)
-    for name in [*directories, "var/tmp"]:
+    for name in [*directories, "var/tmp", "var/log", "var/cache"]:
         path = root / name
         require(path.resolve() == path and (not path.exists() or path.is_dir()), f"Unsafe /{name}")
-    old_tmp = root / "var/tmp"
-    if old_tmp.exists():
-        output("cp", "-a", "--", f"{old_tmp}/.", tmp)
-    os.chown(tmp, 0, 0)
-    tmp.chmod(0o1777)
+    prepare_volumes(root, top)
+    credentials(root, user)
+    # Every nixos-enter invocation recreates tmpfiles, including the password prompts.
+    seed_home_roots(root / "home" / user, persist, home_roots)
+    seed_cache(root / "home" / user, top / "@cache")
+    required = state_paths(root)
     copy_state(root, persist, directories, required)
     swap_bytes = int(output("lsblk", "-bdno", "SIZE", SWAP_DEVICE))
     (persist / "installation.json").write_text(json.dumps({"swapBytes": swap_bytes}) + "\n")
@@ -216,6 +255,7 @@ def main():
     parser.add_argument("user", type=login_name)
     parser.add_argument("target", type=Path)
     parser.add_argument("manifest")
+    parser.add_argument("home_roots", nargs="*")
     args = parser.parse_args()
     require(os.geteuid() == 0, "Account setup requires root")
     device = check_target_mounts(args.target)
@@ -224,7 +264,7 @@ def main():
     try:
         output("mount", "-o", "subvolid=5,nodiscard", device, tmp)
         try:
-            seed(args.target, Path(tmp), args.user, args.manifest)
+            seed(args.target, Path(tmp), args.user, args.manifest, args.home_roots)
         finally:
             output("umount", tmp)
     finally:

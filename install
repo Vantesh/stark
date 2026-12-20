@@ -301,11 +301,11 @@ def install(host, disk, identity):
         prepare_storage(identity, plan)
         ui.heading("Build and install on the SSD")
         install_system(TARGET, plan, nix_config)
+        ui.heading("Deliver checkout")
+        deliver_checkout(TARGET, user, checkout)
         ui.heading("Accounts and persistence")
         ui.note("Verify installed persistence manifest")
         seed_system(TARGET, plan, source, user)
-        ui.heading("Deliver checkout")
-        deliver_checkout(TARGET, user, checkout)
         ui.heading(f"Installation complete  {ui.elapsed()}")
         ui.fields(Host=host, Login=user, Checkout="~/Projects/stark")
         if generated:
@@ -404,9 +404,11 @@ def seed_system(target, plan, source, user):
         "sudo",
         sys.executable,
         source / "installer/seed.py",
+        "--",
         user,
         target,
         manifest,
+        *plan["homeRoots"],
     )
 
 
