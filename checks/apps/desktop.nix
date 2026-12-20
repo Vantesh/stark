@@ -18,6 +18,11 @@ let
       }
     ];
   };
+  ports =
+    cfg: with cfg.networking.firewall; [
+      allowedTCPPorts
+      allowedUDPPorts
+    ];
   inherit (enabled.config) apps;
 in
 {
@@ -31,6 +36,12 @@ in
     assert lib.any (
       a: !a.assertion && lib.hasPrefix "Duplicate Hyprland shortcuts:" a.message
     ) collision.config.home-manager.users.alice.assertions;
+    pkgs.emptyFile;
+}
+// lib.optionalAttrs (apps ? localsend) {
+  localsend-firewall =
+    assert lib.all (builtins.elem 53317) (ports enabled.config);
+    assert !lib.any (builtins.elem 53317) (ports config);
     pkgs.emptyFile;
 }
 // lib.optionalAttrs (apps ? btop) {
