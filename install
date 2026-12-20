@@ -63,9 +63,18 @@ def check_fresh_names():
     if os.path.lexists("/dev/mapper/cryptroot"):
         raise ValueError("/dev/mapper/cryptroot is already open. Close it before installing.")
     # Inactive volume groups need not have a directory in /dev.
-    report = json.loads(seed.output("sudo", "vgs", "--reportformat", "json", "-o", "vg_name"))
-    (groups,) = report["report"]
-    if os.path.lexists("/dev/pool") or any(vg["vg_name"] == "pool" for vg in groups["vg"]):
+    output = seed.output("sudo", "vgs", "--reportformat", "json", "-o", "vg_name")
+    try:
+        (report,) = json.loads(output)["report"]
+        groups = report["vg"]
+        if not isinstance(groups, list):
+            raise TypeError
+        names = [vg["vg_name"] for vg in groups]
+        if not all(isinstance(name, str) and name for name in names):
+            raise ValueError
+    except (ValueError, KeyError, TypeError) as error:
+        raise ValueError("Invalid LVM report.") from error
+    if os.path.lexists("/dev/pool") or "pool" in names:
         raise ValueError("LVM volume group pool or /dev/pool already exists.")
 
 
