@@ -1,10 +1,30 @@
-{ mimeDefaults, ... }:
+{ pins, ... }:
+let
+  inherit (import ../../desktop/hyprland/floating.nix) centeredFloat;
+in
 {
-  apps.desktop.mpv =
-    { pins, centeredFloat, ... }:
+  flake.modules.homeManager.mpv =
     {
+      config,
+      lib,
+      ...
+    }:
+    {
+      persist.directories = [ "${config.xdg.stateHome}/mpv/watch_later" ];
       programs.mpv.enable = true;
-      xdg.mimeApps.defaultApplications = mimeDefaults "mediaPlayer" "mpv.desktop";
+      xdg.mimeApps.defaultApplications = lib.genAttrs [
+        "audio/aac"
+        "audio/flac"
+        "audio/mp4"
+        "audio/mpeg"
+        "audio/ogg"
+        "audio/opus"
+        "audio/vnd.wave"
+        "video/matroska"
+        "video/mp4"
+        "video/quicktime"
+        "video/webm"
+      ] (_: "mpv.desktop");
       wayland.windowManager.hyprland.settings.window_rule = [
         (
           (centeredFloat "mpv" { class = "^mpv$"; } "0.7" "0.7")

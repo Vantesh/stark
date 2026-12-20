@@ -1,19 +1,9 @@
 { lib, ... }:
 let
-  size = width: height: [
-    "monitor_w*${width}"
-    "monitor_h*${height}"
-  ];
+  inherit (import ./floating.nix) size centeredFloat;
   rule =
     name: match: effects:
     { inherit name match; } // effects;
-  centeredFloat =
-    name: match: width: height:
-    rule name match {
-      float = true;
-      center = true;
-      size = size width height;
-    };
 
   authClasses = [
     "(org\\.gnupg\\.)?pinentry.*"
@@ -120,11 +110,6 @@ let
 in
 {
   flake.modules.homeManager.desktop = {
-    _module.args = {
-      inherit centeredFloat;
-      windowRule = rule;
-      windowSize = size;
-    };
     wayland.windowManager.hyprland.settings = {
       layer_rule = layerRules;
       window_rule = lib.mkMerge [

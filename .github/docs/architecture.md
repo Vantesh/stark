@@ -45,7 +45,7 @@ apps.localsend = false;
 ```
 
 Add packages that need no configuration to [`packages.nix`](../../modules/apps/packages.nix).
-For other applications, use `modules/apps/NAME.nix` or `modules/apps/NAME/default.nix`.
+Import configured apps in the relevant profile. Keep shortcuts, file associations and window rules with the app.
 
 Before deleting an application module, disable it and rebuild each affected
 host so Home Manager removes its settings. Then remove the module and its overrides.

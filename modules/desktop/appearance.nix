@@ -7,6 +7,11 @@
       ...
     }:
     {
+      persist.directories = [
+        "${config.xdg.configHome}/dconf"
+        "${config.xdg.configHome}/gtk-3.0"
+        "${config.xdg.configHome}/gtk-4.0"
+      ];
       home.pointerCursor = {
         enable = true;
         package = lib.mkDefault pkgs.colloid-cursors;

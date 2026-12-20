@@ -9,6 +9,14 @@
     let
       home = config.home-manager.users.${config.stark.user};
       settings = home.xdg.configFile."noctalia/config.toml".source;
+      validate = pkgs.writeShellScript "validate-noctalia" ''
+        set -eo pipefail
+        ${lib.getExe config.programs.noctalia.package} config validate "$1" 2>&1 | tee validation.log
+        # Noctalia 5.8 exits successfully even when it ignores a typo.
+        if grep -Eq ': unknown (section|setting)' validation.log; then
+          exit 1
+        fi
+      '';
     in
     {
       programs.noctalia = {
@@ -18,10 +26,12 @@
       };
 
       # Home Manager skips its check when it doesn't install the package.
-      system.build.noctaliaCheck = pkgs.runCommand "noctalia-config" { } ''
-        ${lib.getExe config.programs.noctalia.package} config validate ${settings}
-        touch "$out"
-      '';
+      system.build.noctaliaCheck =
+        pkgs.runCommand "noctalia-config" { passthru = { inherit validate; }; }
+          ''
+            ${validate} ${settings}
+            touch "$out"
+          '';
       system.checks = [ config.system.build.noctaliaCheck ];
 
       # Noctalia's clear command preserves pinned entries.
@@ -34,27 +44,30 @@
       config,
       osConfig,
       pkgs,
-      withDataHome,
       ...
     }:
     {
+      persist.directories = [ "${config.xdg.stateHome}/noctalia" ];
       home.packages = [
         pkgs.ddcutil
-        (withDataHome pkgs.gpu-screen-recorder "gpu-screen-recorder" "gpu-screen-recorder")
+        # The recorder builds paths from HOME even when XDG variables are set.
+        (pkgs.symlinkJoin {
+          inherit (pkgs.gpu-screen-recorder) name;
+          paths = [ pkgs.gpu-screen-recorder ];
+          nativeBuildInputs = [ pkgs.makeWrapper ];
+          postBuild = ''
+            wrapProgram "$out/bin/gpu-screen-recorder" \
+              --run 'export HOME="''${XDG_DATA_HOME:-$HOME/.local/share}/gpu-screen-recorder"' \
+              --run '${pkgs.coreutils}/bin/mkdir -p -m 700 -- "$HOME" || exit 1'
+          '';
+        })
         pkgs.wl-clipboard
-      ];
-
-      assertions = [
-        {
-          assertion = !(config.systemd.user.services ? noctalia);
-          message = "Noctalia must run only through the NixOS user service.";
-        }
       ];
 
       programs.noctalia = {
         enable = true;
+        # NixOS owns the executable and user service.
         package = null;
-        systemd.enable = false;
         settings = {
           brightness.enable_ddcutil = true;
           calendar.enabled = true;
