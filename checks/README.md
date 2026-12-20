@@ -38,7 +38,7 @@ bug in [stark/test_storage.py](stark/test_storage.py).
 | [installer/](installer/) | Host generation, disk selection and installation. The VM tests reinstalling, booting and hibernating. |
 | [storage/](storage/) | Ordinary homes and persistence across reboot, rebuild and rollback |
 | [stark/](stark/) | CLI packaging, completions, updates, storage inspection and generation management |
-| [agents/](agents/) | Shared instructions and launcher isolation |
+| [agents/](agents/) | Shared instructions, launcher isolation and task tracking |
 | [apps/](apps/) | Shell and desktop integrations with optional apps enabled and disabled |
 | [exports.nix](exports.nix) | Public modules in standalone Home Manager and NixOS configurations |
 | [home/](home/) | Home Manager backups and persistence declarations |
