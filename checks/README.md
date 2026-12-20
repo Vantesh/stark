@@ -11,7 +11,7 @@ in `stark storage` belongs in [stark/test_storage.py](stark/test_storage.py).
 | [installer/](installer/) | Checkout, drive selection, erase confirmation, disk sizing, mounts, passwords and diagnostics. The VM reinstalls over an encrypted drive, boots twice and tests hibernation. |
 | [storage/](storage/) | The persistence VM checks what survives a reboot, rebuild or rollback and what happens when required files are missing. |
 | [stark/](stark/) | CLI commands for configuration, updates, storage and system generations, including pruning. |
-| [agents/](agents/) | Local instructions, managed policy files and launcher isolation. |
+| [agents/](agents/) | Generated instructions, launcher isolation and optional history integration. |
 | [apps/](apps/) | Cleanup when apps are disabled. |
 | [home/](home/) | Home Manager backups during activation. |
 | [system/](system/) | Nix maintenance timers. |

@@ -1,9 +1,9 @@
+{ pins, ... }:
 {
   flake.modules.homeManager.agents =
     {
-      appEnabled,
+      config,
       lib,
-      pins,
       pkgs,
       ...
     }:
@@ -29,7 +29,7 @@
           ln -s ${router} "$out/router.sh"
         '';
       }
-      // lib.optionalAttrs (appEnabled "opencode") external;
+      // lib.optionalAttrs config.programs.opencode.enable external;
     in
     {
       home.file.".agents/skills".source = pkgs.linkFarm "agent-skills" skills;

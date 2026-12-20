@@ -1,13 +1,8 @@
-{ config, ... }:
-let
-  agents = builtins.attrNames config.apps.agents;
-in
 {
   flake.modules.homeManager.agents =
     {
       config,
       pkgs,
-      appEnabled,
       lib,
       ...
     }:
@@ -27,15 +22,8 @@ in
         cache
         "${cache}/builds"
       ];
-      package = name: config.programs.${name}.package or pkgs.${name};
-      enabled = builtins.filter (name: appEnabled name && package name != null) agents;
-      managedCommand =
-        name:
-        let
-          pkg = package name;
-          exe = lib.getExe' pkg (pkg.meta.mainProgram or name);
-        in
-        "${lib.escapeShellArg name}) cmd=${lib.escapeShellArg exe} ;;";
+      commands = config.agents.launchers;
+      managedCommand = name: exe: "${lib.escapeShellArg name}) cmd=${lib.escapeShellArg exe} ;;";
       runner = pkgs.writeShellScriptBin "agent-run" ''
         set -eu
         cmd=''${0##*/}
@@ -45,7 +33,7 @@ in
         fi
         [[ ''${cmd##*/} =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.+-]*$ ]] || exit 2
         case $cmd in
-          ${lib.concatMapStringsSep "\n" managedCommand enabled}
+          ${lib.concatStringsSep "\n" (lib.mapAttrsToList managedCommand commands)}
           */*) ;;
           *)
             path=$(type -P -- "$cmd") || {
@@ -79,22 +67,35 @@ in
         # tmpfiles skips the locked directory and its entire subtree.
         exec ${pkgs.util-linux}/bin/flock "$TMPDIR" "$cmd" "$@"
       '';
-      launchers = pkgs.linkFarm "agent-launchers" (lib.genAttrs enabled (_: "${runner}/bin/agent-run"));
+      launchers = pkgs.linkFarm "agent-launchers" (
+        lib.mapAttrs (_: _: "${runner}/bin/agent-run") commands
+      );
     in
     {
-      systemd.user.tmpfiles.rules = map (dir: "d ${dir} 0700") directories ++ [
-        "d ${scratch} 0700 - - 14d"
-      ];
-      home = {
-        sessionVariables = {
-          AGENT_CACHE_HOME = cache;
-          AGENT_STATE_HOME = state;
-        };
-        sessionPath = lib.mkBefore [ "${launchers}" ];
-        packages = [
-          runner
-          pkgs.bubblewrap
+      options.agents.launchers = lib.mkOption {
+        type = lib.types.attrsOf lib.types.str;
+        default = { };
+        internal = true;
+      };
+      config = {
+        persist.directories = [
+          data
+          state
         ];
+        systemd.user.tmpfiles.rules = map (dir: "d ${dir} 0700") directories ++ [
+          "d ${scratch} 0700 - - 14d"
+        ];
+        home = {
+          sessionVariables = {
+            AGENT_CACHE_HOME = cache;
+            AGENT_STATE_HOME = state;
+          };
+          sessionPath = lib.mkIf (commands != { }) (lib.mkBefore [ "${launchers}" ]);
+          packages = [
+            runner
+            pkgs.bubblewrap
+          ];
+        };
       };
     };
 }

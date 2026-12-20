@@ -122,7 +122,9 @@ function run(slug: string) {
   const ready = (t: Task) => active && t.status === "pending" && !waiting(t).length;
   const label = (t: Task) => `${t.id} [${t.status}] ${t.title}`;
 
-  console.log(`[${slug}] ${plan.name} (${plan.status}, ${done}/${tasks.length} done)`);
+  if (queries.includes(command) || command === "focus" || command === "deps") {
+    console.log(`[${slug}] ${plan.name} (${plan.status}, ${done}/${tasks.length} done)`);
+  }
   switch (command) {
     case "validate":
       return console.log("Valid");
