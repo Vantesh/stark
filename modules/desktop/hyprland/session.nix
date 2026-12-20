@@ -1,17 +1,37 @@
 {
-  flake.modules.nixos.desktop = {
-    programs.hyprland = {
-      enable = true;
-      withUWSM = true;
-    };
+  flake.modules.nixos.desktop =
+    {
+      config,
+      lib,
+      pkgs,
+      ...
+    }:
+    let
+      home = config.home-manager.users.${config.stark.user};
+      lua = lib.filterAttrs (
+        name: _: lib.hasPrefix "hypr/" name && lib.hasSuffix ".lua" name
+      ) home.xdg.configFile;
+      files = pkgs.linkFarm "hyprland-lua" (lib.mapAttrs (_: file: file.source) lua);
+    in
+    {
+      programs.hyprland = {
+        enable = true;
+        withUWSM = true;
+      };
 
-    environment.sessionVariables.UWSM_SILENT_START = "1";
+      system.build.hyprlandCheck = pkgs.runCommand "hyprland-config" { } ''
+        export HOME="$PWD" XDG_RUNTIME_DIR="$PWD" XDG_CONFIG_HOME=${files}
+        ${lib.getExe' config.programs.hyprland.package "Hyprland"} --verify-config -c "$XDG_CONFIG_HOME/hypr/hyprland.lua"
+        touch "$out"
+      '';
+      system.checks = [ config.system.build.hyprlandCheck ];
 
-    # GTK sends empty blur regions that turn off Hyprland's blur.
-    environment.sessionVariables.GDK_WAYLAND_DISABLE = "ext_background_effect_manager_v1";
+      environment.sessionVariables.UWSM_SILENT_START = "1";
 
-    xdg.portal = {
-      config.hyprland = {
+      # GTK sends empty blur regions that turn off Hyprland's blur.
+      environment.sessionVariables.GDK_WAYLAND_DISABLE = "ext_background_effect_manager_v1";
+
+      xdg.portal.config.hyprland = {
         default = [
           "hyprland"
           "gtk"
@@ -19,7 +39,6 @@
         "org.freedesktop.impl.portal.Secret" = "oo7-portal";
       };
     };
-  };
 
   flake.modules.homeManager.desktop =
     {

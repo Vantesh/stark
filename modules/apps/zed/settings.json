@@ -1,6 +1,4 @@
 {
-  "auto_update": false,
-  "auto_install_extensions": { "nix": true },
   "tabs": { "file_icons": true, "git_status": true },
   "horizontal_scroll_margin": 1,
   "vertical_scroll_margin": 1,
@@ -82,14 +80,7 @@
   "tab_bar": { "show_tab_bar_buttons": false, "show_nav_history_buttons": false },
   "toolbar": { "quick_actions": false },
   "lsp": {
-    "nixd": { "settings": { "formatting": { "command": ["nixfmt"] } } },
-    "lua-language-server": {
-      "settings": {
-        "Lua": {
-          "workspace": { "library": ["/run/current-system/sw/share/hypr/stubs"] }
-        }
-      }
-    }
+    "nixd": { "settings": { "formatting": { "command": ["nixfmt"] } } }
   },
   "languages": {
     "Nix": { "language_servers": ["nixd"], "formatter": "language_server" },

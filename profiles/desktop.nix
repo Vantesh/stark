@@ -1,7 +1,12 @@
+{ config, ... }:
+let
+  inherit (config.flake.modules) homeManager;
+in
 {
   imports = [
+    ../modules/desktop/terminal.nix
     ../modules/apps/brave.nix
-    ../modules/apps/missionCenter.nix
+    ../modules/apps/btop.nix
     ../modules/apps/cava.nix
     ../modules/apps/evince.nix
     ../modules/apps/imv.nix
@@ -19,7 +24,6 @@
     ../modules/desktop/greeter.nix
     ../modules/desktop/hyprland/animations.nix
     ../modules/desktop/hyprland/bindings.nix
-    ../modules/desktop/hyprland/displays.nix
     ../modules/desktop/hyprland/rules.nix
     ../modules/desktop/hyprland/session.nix
     ../modules/desktop/hyprland/settings.nix
@@ -29,8 +33,25 @@
     ../modules/desktop/noctalia/plugins.nix
     ../modules/desktop/noctalia/shell.nix
     ../modules/desktop/noctalia/theme.nix
-    ../modules/desktop/mime.nix
-    ../modules/desktop/monitors.nix
     ../modules/desktop/qtengine
   ];
+
+  flake.modules.nixos.localDesktop = { profiles, ... }: {
+    imports = [ profiles.shell ];
+  };
+
+  flake.modules.nixos.desktop = import ./apps.nix homeManager.desktop {
+    inherit (homeManager)
+      brave
+      btop
+      cava
+      evince
+      imv
+      localsend
+      mpv
+      qbittorrent
+      sonora
+      zed
+      ;
+  };
 }

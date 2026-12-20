@@ -44,27 +44,30 @@
       config,
       osConfig,
       pkgs,
-      withDataHome,
       ...
     }:
     {
+      persist.directories = [ "${config.xdg.stateHome}/noctalia" ];
       home.packages = [
         pkgs.ddcutil
-        (withDataHome pkgs.gpu-screen-recorder "gpu-screen-recorder" "gpu-screen-recorder")
+        # The recorder builds paths from HOME even when XDG variables are set.
+        (pkgs.symlinkJoin {
+          inherit (pkgs.gpu-screen-recorder) name;
+          paths = [ pkgs.gpu-screen-recorder ];
+          nativeBuildInputs = [ pkgs.makeWrapper ];
+          postBuild = ''
+            wrapProgram "$out/bin/gpu-screen-recorder" \
+              --run 'export HOME="''${XDG_DATA_HOME:-$HOME/.local/share}/gpu-screen-recorder"' \
+              --run '${pkgs.coreutils}/bin/mkdir -p -m 700 -- "$HOME" || exit 1'
+          '';
+        })
         pkgs.wl-clipboard
-      ];
-
-      assertions = [
-        {
-          assertion = !(config.systemd.user.services ? noctalia);
-          message = "Noctalia must run only through the NixOS user service.";
-        }
       ];
 
       programs.noctalia = {
         enable = true;
+        # NixOS owns the executable and user service.
         package = null;
-        systemd.enable = false;
         settings = {
           brightness.enable_ddcutil = true;
           calendar.enabled = true;

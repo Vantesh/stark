@@ -5,6 +5,5 @@
     ./agents.nix
     ./personal.nix
     ./system.nix
-    ../modules/core/profiles.nix
   ];
 }

@@ -1,10 +1,13 @@
 {
   flake.modules.homeManager.desktop =
     {
-      personal,
+      osConfig,
       lib,
       ...
     }:
+    let
+      inherit (osConfig.stark) personal;
+    in
     {
       programs.noctalia.settings = {
         plugins = {
@@ -32,7 +35,6 @@
             location = "https://github.com/vantesh/noctalia-plugins";
           };
         };
-
       };
     };
 }

@@ -42,12 +42,12 @@ function M.center_cursor(monitor)
   }))
 end
 
-local function float_window_centered(window, width_fraction, height_fraction, monitor)
-  local logical_width, logical_height = logical_size(monitor or window.monitor)
+local function float_window_centered(window)
+  local logical_width, logical_height = logical_size(hl.get_active_monitor() or window.monitor)
   if not logical_width then return end
 
-  local width = math.floor(logical_width * width_fraction)
-  local height = math.floor(logical_height * height_fraction)
+  local width = math.floor(logical_width * 0.75)
+  local height = math.floor(logical_height * 0.75)
   if not (is_positive_finite(width) and is_positive_finite(height)) then return end
 
   hl.dispatch(hl.dsp.window.float({ action = "enable", window = window }))
@@ -61,7 +61,7 @@ function M.toggle_float()
   local window = hl.get_active_window()
   if not window or (window.fullscreen or 0) ~= 0 then return end
   if not window.floating then
-    float_window_centered(window, 0.75, 0.75, hl.get_active_monitor())
+    float_window_centered(window)
     return
   end
 
@@ -71,22 +71,6 @@ function M.toggle_float()
     if window.pinned then return end
   end
   hl.dispatch(hl.dsp.window.float({ action = "disable", window = window }))
-end
-
-function M.watch_sign_in(classes, titles)
-  local function check(window)
-    if not window or window.floating then return end
-    if not classes[window.class] or not titles[window.title] then return end
-    -- Don't float ordinary tabs navigating to a sign-in page.
-    if window.initial_title:find("^Untitled") then
-      float_window_centered(window, 0.3, 0.7)
-    end
-  end
-
-  hl.on("window.title", check)
-  hl.on("config.reloaded", function()
-    for _, window in ipairs(hl.get_windows() or {}) do check(window) end
-  end)
 end
 
 local function active_layout()

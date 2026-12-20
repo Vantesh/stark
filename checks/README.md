@@ -12,7 +12,7 @@ in `stark storage` belongs in [stark/test_storage.py](stark/test_storage.py).
 | [storage/](storage/) | The persistence VM checks what survives a reboot, rebuild or rollback and what happens when required files are missing. |
 | [stark/](stark/) | CLI commands for configuration, updates, storage and system generations, including pruning. |
 | [agents/](agents/) | Generated instructions, launcher isolation and optional history integration. |
-| [apps/](apps/) | Cleanup when apps are disabled. |
+| [apps/](apps/) | Shell shortcuts, desktop launchers, themes, generated settings and disabled apps. |
 | [home/](home/) | Home Manager backups during activation. |
 | [system/](system/) | Nix maintenance timers. |
 

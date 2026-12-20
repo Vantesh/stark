@@ -28,16 +28,23 @@
           });
         '';
       };
-    homeManager.desktop = { osConfig, personal, ... }: {
-      programs.noctalia.settings = lib.mkIf osConfig.services.cloudflare-warp.enable {
-        plugins.enabled = [ "levi/warp" ];
-        widget.warp.type = "levi/warp:warp";
-        plugin_settings."levi/warp" = {
-          panel_layer = "overlay";
-          panel_placement = "floating";
-          manage_daemon = personal;
+    homeManager.desktop =
+      {
+        config,
+        osConfig,
+        ...
+      }:
+      {
+        persist.directories = lib.optional osConfig.services.cloudflare-warp.enable "${config.xdg.dataHome}/warp";
+        programs.noctalia.settings = lib.mkIf osConfig.services.cloudflare-warp.enable {
+          plugins.enabled = [ "levi/warp" ];
+          widget.warp.type = "levi/warp:warp";
+          plugin_settings."levi/warp" = {
+            panel_layer = "overlay";
+            panel_placement = "floating";
+            manage_daemon = osConfig.stark.personal;
+          };
         };
       };
-    };
   };
 }

@@ -1,43 +1,61 @@
-{ mimeDefaults, ... }:
+let
+  inherit (import ../../desktop/hyprland/floating.nix) centeredFloat;
+in
 {
-  apps.desktop.zed =
+  flake.modules.homeManager.zed =
     {
       config,
-      centeredFloat,
-      launchBinding,
       lib,
+      osConfig,
       ...
     }:
     {
-      imports = [ ../_nixd.nix ];
+      imports = [ ../nixd.nix ];
+      persist.directories = [
+        "${config.xdg.configHome}/zed"
+        "${config.xdg.dataHome}/zed"
+      ];
       programs = {
         zed-editor = {
           enable = true;
-          userSettings = lib.importJSON ./settings.json;
+          extensions = [ "nix" ];
+          userSettings = lib.recursiveUpdate (lib.importJSON ./settings.json) {
+            lsp.lua-language-server.settings.Lua.workspace.library = [
+              "${osConfig.programs.hyprland.package}/share/hypr/stubs"
+            ];
+          };
         };
         fish.shellAliases.code = "zeditor";
+        kitty.keybindings."kitty_mod+j" = "launch --type=background --cwd=current zeditor .";
         noctalia.settings.theme.templates.community_ids = lib.mkAfter [ "zed" ];
       };
       home.sessionVariables.VISUAL = "zeditor --wait";
-      xdg.mimeApps.defaultApplications = mimeDefaults "codeEditor" "dev.zed.Zed.desktop";
-      xdg.configFile = {
-        "kitty/kitty.conf".text = lib.mkBefore ''
-          map kitty_mod+j launch --type=background --cwd=current uwsm-app -- zeditor .
-        '';
-        "kitty/open-actions.conf".text = ''
-          protocol zed
-          action launch --type=background xdg-open $URL
-        '';
+      xdg.mimeApps.defaultApplications = lib.genAttrs [
+        "application/typescript"
+        "text/css"
+        "text/csv"
+        "text/javascript"
+        "text/rust"
+        "text/tab-separated-values"
+        "text/x-c++hdr"
+        "text/x-c++src"
+        "text/x-chdr"
+        "text/x-csrc"
+        "text/x-go"
+        "text/x-gradle"
+        "text/x-java"
+        "x-scheme-handler/zed"
+      ] (_: "dev.zed.Zed.desktop");
+      desktop.bindings."Super+C" = {
+        command = "zeditor";
+        description = "Open code editor";
       };
-      wayland.windowManager.hyprland.settings = {
-        bind = [ (launchBinding "SUPER + C" "zeditor" "Open code editor") ];
-        window_rule = [
-          (centeredFloat "zed-settings" {
-            class = "^(dev\\.zed\\.Zed)$";
-            title = "^(Zed — Settings)";
-          } "0.7" "0.7")
-        ];
-      };
+      wayland.windowManager.hyprland.settings.window_rule = [
+        (centeredFloat "zed-settings" {
+          class = "^(dev\\.zed\\.Zed)$";
+          title = "^(Zed — Settings)";
+        } "0.7" "0.7")
+      ];
       noctaliaOutputs = [ "${config.xdg.configHome}/zed/themes/noctalia.json" ];
     };
 }

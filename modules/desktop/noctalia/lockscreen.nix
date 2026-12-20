@@ -8,7 +8,7 @@
       };
       idle =
         let
-          inherit (osConfig.systemd.sleep.settings.Sleep) AllowHibernation;
+          hibernate = osConfig.systemd.sleep.settings.Sleep.AllowHibernation or false;
         in
         {
           pre_action_fade_seconds = 5;
@@ -16,7 +16,7 @@
             "screen-off"
             "lock"
           ]
-          ++ lib.optional AllowHibernation "suspend-then-hibernate";
+          ++ lib.optional hibernate "suspend-then-hibernate";
           behavior = {
             screen-off = {
               action = "screen_off";
@@ -28,7 +28,7 @@
               timeout = 1800.0;
             };
           }
-          // lib.optionalAttrs AllowHibernation {
+          // lib.optionalAttrs hibernate {
             suspend-then-hibernate = {
               action = "command";
               command = "systemctl suspend-then-hibernate";

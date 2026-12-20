@@ -1,11 +1,11 @@
 {
-  flake.modules.homeManager.desktop = { config, launchBinding, ... }: {
+  flake.modules.homeManager.desktop = { config, ... }: {
     programs.noctalia.settings = {
       plugins.enabled = [ "dmopp/nixos-updates" ];
       plugin_settings."dmopp/nixos-updates" = {
         flake_dir = config.home.sessionVariables.NH_OS_FLAKE;
         update_command = "stark update";
-        terminal = "kitty --hold --class kitty.SystemUpdate --title 'Check NixOS updates' -e";
+        terminal = "xdg-terminal-exec --hold --app-id=stark.SystemUpdate --title='Check NixOS updates' --";
         check_flatpak = false;
       };
       widget.updates = {
@@ -14,11 +14,10 @@
         hide_when_up_to_date = true;
       };
     };
-    wayland.windowManager.hyprland.settings.bind = [
-      (launchBinding "SUPER + U" "noctalia msg plugin dmopp/nixos-updates:service all update"
-        "Check NixOS updates"
-      )
-    ];
+    desktop.bindings."Super+U" = {
+      command = "noctalia msg plugin dmopp/nixos-updates:service all update";
+      description = "Check NixOS updates";
+    };
   };
 
   flake.modules.homeManager.shell =
@@ -45,6 +44,7 @@
       '';
     in
     {
+      persist.directories = [ "${config.xdg.stateHome}/tack" ];
       home.sessionVariables.NH_OS_FLAKE = "${config.home.homeDirectory}/Projects/stark";
       home.packages = [
         pkgs.tack

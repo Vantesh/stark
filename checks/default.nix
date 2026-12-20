@@ -9,6 +9,16 @@ let
     imports = [
       profiles.desktop
       profiles.agents
+      (import ../profiles/apps.nix { } {
+        probe = {
+          xdg.configFile."probe/settings".text = "managed";
+          xdg.mimeApps.defaultApplications."application/x-stark-probe" = [ "probe.desktop" ];
+          desktop.bindings."Super+F17" = {
+            command = "true";
+            description = "Probe";
+          };
+        };
+      })
     ];
     stark.user = "alice";
     system.stateVersion = lib.trivial.release;
@@ -30,7 +40,6 @@ let
   ];
   inherit (host) config;
   home = config.home-manager.users.alice;
-  sandbox = builtins.replaceStrings [ "/home/alice" "/etc/brave" ] [ "./alice" "./brave" ];
   without =
     app:
     (enabled.extendModules { modules = [ { apps.${app} = false; } ]; }).config.home-manager.users.alice;
@@ -38,12 +47,14 @@ in
 {
   agent-launch = import ./agents/launch.nix { inherit pkgs host; };
   backups = import ./home/backups.nix { inherit pkgs home; };
-  disabled-apps = import ./apps/disabled.nix { inherit config pkgs sandbox; };
+  disabled-apps = builtins.seq config.system.build.toplevel.drvPath pkgs.emptyFile;
   installer-sizing = import ./installer/sizing.nix { inherit host pkgs; };
+  hyprland-config = config.system.build.hyprlandCheck;
+  hyprland-enabled = enabled.config.system.build.hyprlandCheck;
+  nix-maintenance = import ./system/maintenance.nix { inherit config lib pkgs; };
   noctalia-config = config.system.build.noctaliaCheck;
   noctalia-enabled = enabled.config.system.build.noctaliaCheck;
   noctalia-unknown = import ./apps/noctalia.nix { inherit config pkgs; };
-  nix-maintenance = import ./system/maintenance.nix { inherit config lib pkgs; };
 }
 // lib.optionalAttrs (config.apps ? atuin && config.apps ? opencode) {
   atuin-mcp =
@@ -70,4 +81,17 @@ in
       ;
   };
 }
+// import ./apps/themes.nix {
+  inherit (enabled) config;
+  disabled = config;
+  inherit pkgs lib;
+}
 // import ./apps/shell.nix { inherit mkHost lib pkgs; }
+// import ./apps/desktop.nix {
+  inherit
+    enabled
+    config
+    lib
+    pkgs
+    ;
+}

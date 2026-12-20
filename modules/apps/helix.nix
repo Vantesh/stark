@@ -1,9 +1,8 @@
-{ mimeDefaults, ... }:
 {
   flake.modules.homeManager.helix =
     { config, pkgs, ... }:
     {
-      imports = [ ./_nixd.nix ];
+      imports = [ ./nixd.nix ];
       persist.directories = [ "${config.xdg.configHome}/helix" ];
       home.sessionVariables = {
         EDITOR = "hx";
@@ -85,48 +84,58 @@
 
   flake.modules.homeManager.desktop =
     {
-      appEnabled,
+      config,
       lib,
-      osConfig,
       ...
     }:
-    lib.mkIf (appEnabled "helix") {
-      xdg.mimeApps.defaultApplications = mimeDefaults "terminalEditor" "Helix.desktop";
-      xdg.configFile."kitty/kitty.conf".text = lib.mkBefore ''
-        map kitty_mod+alt+h launch --type=overlay --cwd=current --stdin-source=@screen_scrollback hx
-      '';
+    lib.mkIf config.programs.helix.enable {
+      xdg.mimeApps.defaultApplications = lib.genAttrs [
+        "application/json"
+        "application/toml"
+        "application/x-sh"
+        "application/xml"
+        "application/yaml"
+        "text/plain"
+        "text/x-awk"
+        "text/x-gawk"
+        "text/x-log"
+        "text/x-nawk"
+        "text/x-nix"
+        "text/x-python"
+        "text/x-sed"
+        "text/x-shellscript"
+      ] (_: "Helix.desktop");
+      noctaliaOutputs = [ "${config.xdg.configHome}/helix/themes/noctalia.toml" ];
 
-      programs.noctalia.settings.theme.templates.user.helix = {
-        input_path = "${osConfig.programs.noctalia.package}/share/noctalia/assets/templates/helix/helix.toml";
-        output_path = "$XDG_CONFIG_HOME/helix/themes/noctalia.toml";
-        # Noctalia's built-in hook misses the Nix-wrapped process.
-        post_hook = ''pkill -USR1 -u "$USER" -x '(hx|\.hx-wrapped)' || true'';
-      };
-
-      programs.helix = {
-        settings.theme = "glass";
-        themes.glass =
-          let
-            # Helix uses one separator color for every mode.
-            badge = {
-              fg = "onPrimary";
-              bg = "primary";
-              modifiers = [ "bold" ];
+      programs = {
+        kitty.keybindings."kitty_mod+alt+h" =
+          "launch --type=overlay --cwd=current --stdin-source=@screen_scrollback hx";
+        noctalia.settings.theme.templates.builtin_ids = lib.mkBefore [ "helix" ];
+        helix = {
+          settings.theme = "glass";
+          themes.glass =
+            let
+              # Helix uses one separator color for every mode.
+              badge = {
+                fg = "onPrimary";
+                bg = "primary";
+                modifiers = [ "bold" ];
+              };
+            in
+            {
+              inherits = "noctalia";
+              "ui.background" = "primary";
+              "ui.help" = "primary";
+              "ui.menu" = "primary";
+              "ui.popup" = "primary";
+              "ui.statusline" = "onSurface";
+              "ui.statusline.inactive" = "onSurfaceVariant";
+              "ui.statusline.normal" = badge;
+              "ui.statusline.insert" = badge;
+              "ui.statusline.select" = badge;
+              "ui.statusline.separator" = "primary";
             };
-          in
-          {
-            inherits = "noctalia";
-            "ui.background" = "primary";
-            "ui.help" = "primary";
-            "ui.menu" = "primary";
-            "ui.popup" = "primary";
-            "ui.statusline" = "onSurface";
-            "ui.statusline.inactive" = "onSurfaceVariant";
-            "ui.statusline.normal" = badge;
-            "ui.statusline.insert" = badge;
-            "ui.statusline.select" = badge;
-            "ui.statusline.separator" = "primary";
-          };
+        };
       };
     };
 }

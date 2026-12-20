@@ -1,4 +1,8 @@
 {
+  flake.modules.homeManager.desktop = { config, ... }: {
+    persist.directories = [ "${config.xdg.stateHome}/wireplumber" ];
+  };
+
   flake.modules.nixos.desktop = { pkgs, ... }: {
     preservation.preserveAt."/persist".directories = [ { directory = "/var/lib/alsa"; } ];
     services = {
