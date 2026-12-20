@@ -111,8 +111,7 @@ def test_prune_reports_interruption_even_when_nothing_remains_to_prune(profile):
         link = profile.parent / f"system-{number}-link"
         link.rename(backup / link.name)
     with pytest.raises(
-        SystemExit,
-        match=r"\.stark-prune.*follow \.github/docs/recovery\.md#recover-an-interrupted-prune",
+        SystemExit, match=r"\.stark-prune.*follow docs/recovery\.md#recover-an-interrupted-prune"
     ):
         stark.prune(5)
     assert {link.name for link in backup.iterdir()} == {"system-2-link", "system-4-link"}

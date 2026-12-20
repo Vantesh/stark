@@ -74,7 +74,7 @@ then run `stark boot` and reboot.
 For **UEFI and device firmware**, use [fwupd](https://github.com/fwupd/fwupd#basic-usage-flow-command-line)
 on supported devices. **Rolling back NixOS cannot undo these updates.**
 Connect AC power and have the LUKS passphrase ready in case
-[TPM unlock](secureboot.md#tpm-unlock) fails.
+[TPM unlock](secure-boot.md#tpm-unlock) fails.
 
 1. Run `fwupdmgr refresh`, then review `fwupdmgr get-updates`.
 2. Run `fwupdmgr update` and follow the reboot prompts.
@@ -131,7 +131,7 @@ Journald keeps up to 14 days of archived logs, less under disk pressure.
 ## Checks
 
 Run `nix flake check -L` from the repository root. For storage or installer
-changes, also run the corresponding [VM test](../../checks/README.md) with KVM:
+changes, also run the corresponding [VM test](../checks/README.md) with KVM:
 
 | Change | Command |
 | --- | --- |

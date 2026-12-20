@@ -1,17 +1,17 @@
 # Storage and persistence
 
-With [`profiles.storage`](../../profiles/storage.nix), a new folder under
+With [`profiles.storage`](../profiles/storage.nix), a new folder under
 `~/Projects` survives a reboot automatically. A new folder under
 `~/.local/share` needs a [persistence declaration](#declare-application-state).
-Without this profile, [your own mounts](architecture.md#profiles) determine
+Without this profile, [your own mounts](configuration.md#profiles) determine
 what survives.
 
 ## Disk layout
 
-The [installer](install.md) creates an unencrypted EFI partition at
+The [installer](installation.md) creates an unencrypted EFI partition at
 `/boot` and a LUKS2 partition containing the LVM pool `pool`. The pool
 holds `/dev/pool/swap` and the Btrfs volume `/dev/pool/root`. Both
-partition labels depend on the [hostname](hosts.md#hostnames-and-partition-labels).
+partition labels depend on the [hostname](configuration.md#hostnames-and-partition-labels).
 
 Despite its name, `/dev/pool/root` isn't mounted at `/`. The system
 starts with a fresh `/`, `/tmp` and `/run` on every boot.
@@ -66,7 +66,7 @@ persist.directories = [ "${config.xdg.dataHome}/NAME" ];
 ```
 
 Persist the directory if the app replaces files by renaming them. Use
-`persist.files` for a file it updates in place. Both [options](../../modules/system/homeState.nix)
+`persist.files` for a file it updates in place. Both [options](../modules/system/homeState.nix)
 take non-overlapping absolute paths below the three temporary directories.
 Neither changes a host without `profiles.storage`.
 
@@ -101,7 +101,7 @@ It lists unclaimed paths under `/persist` without deleting them.
 `/.snapshots/auto`. Keep a backup on another drive: losing the disk takes
 the snapshots with it.
 
-Every hour, [btrbk](../../modules/system/storage/snapshots.nix) takes separate
+Every hour, [btrbk](../modules/system/storage/snapshots.nix) takes separate
 read-only snapshots of `/home` and `/persist`. For each source it keeps
 the latest snapshot and the first in each of the last three hours, seven
 days and two weeks, including the current period. Periods overlap and
@@ -134,8 +134,8 @@ at a private directory under `/var/tmp`. Cleanup removes idle files after
 
 ### Agent workspaces and caches
 
-To give a tool the [agents profile’s](../../profiles/agents.nix) workspace
-and a private scratch session, run [`agent-run <command>`](../../modules/agents/workspace.nix).
+To give a tool the [agents profile’s](../profiles/agents.nix) workspace
+and a private scratch session, run [`agent-run <command>`](../modules/agents/workspace.nix).
 
 | Work | Location |
 | --- | --- |

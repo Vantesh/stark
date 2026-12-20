@@ -98,7 +98,7 @@ or database, never all of `/persist`.
 
 ## Restore application data
 
-After [first boot](install.md#first-boot), stop the app. Check
+After [first boot](installation.md#first-boot), stop the app. Check
 `stark inspect persist` for the declaration and `findmnt -T PATH` for
 the live mount. If the destination is on tmpfs, keep the backup elsewhere
 until you [declare the path and reboot](storage.md#declare-application-state).
@@ -129,7 +129,7 @@ lsblk -o NAME,PATH,MODEL,SERIAL,SIZE,FSTYPE,UUID,MOUNTPOINTS
 ```
 
 Match the model, serial number and `crypto_LUKS` partition UUID against
-the [details saved on first boot](install.md#first-boot). **Stop if the
+the [details saved on first boot](installation.md#first-boot). **Stop if the
 match is uncertain, the drive is in use or the system might be hibernated.**
 
 Run `sudo vgs` before opening LUKS. **Stop if it fails or lists `pool`,

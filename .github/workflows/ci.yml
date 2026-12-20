@@ -2,7 +2,7 @@ name: Nix Flake
 
 on:
   pull_request:
-    paths-ignore: &docs [README.md, .github/docs/**]
+    paths-ignore: &docs [README.md, ARCHITECTURE.md, docs/**]
   push:
     branches: [main]
     paths-ignore: *docs
