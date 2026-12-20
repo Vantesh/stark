@@ -67,3 +67,4 @@ in
       ;
   };
 }
+// import ./apps/shell.nix { inherit mkHost lib pkgs; }

@@ -1,5 +1,9 @@
 {
-  flake.modules.homeManager.shell = {
+  flake.modules.homeManager.shell = { config, ... }: {
+    persist.directories = [
+      "${config.xdg.dataHome}/direnv/allow"
+      "${config.xdg.dataHome}/direnv/deny"
+    ];
     programs.direnv = {
       enable = true;
       enableGitIntegration = true;

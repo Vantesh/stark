@@ -1,3 +1,4 @@
+{ pins, ... }:
 {
   flake.modules = {
     nixos.system = { lib, ... }: {
@@ -12,71 +13,23 @@
       };
     };
 
-    homeManager.desktop = {
-      programs.noctalia.settings.theme.templates.user.fish = {
-        input_path = "${./fish.theme}";
-        output_path = "$XDG_CONFIG_HOME/fish/themes/Noctalia.theme";
-        post_hook = "fish -c 'yes | fish_config theme save Noctalia'";
-      };
+    homeManager.shell = { config, lib, ... }: {
+      imports = [ ./home.nix ];
+      # Fish replaces its variables and history by rename.
+      persist.directories = [
+        "${config.xdg.dataHome}/fish"
+        "${config.xdg.configHome}/fish"
+      ];
+      # Only interactive Stark shells have the bat, lez and safe-rm wrappers.
+      programs.fish.interactiveShellInit = lib.mkAfter ''
+        set -p fish_function_path ${./interactive} ${pins.safe-rm}/functions
+      '';
     };
 
-    homeManager.shell =
-      {
-        lib,
-        pins,
-        pkgs,
-        ...
-      }:
-      {
-        programs.fish = {
-          enable = true;
-          shellAliases.cp = "cp -i";
-
-          plugins = [
-            {
-              name = "autopair";
-              src = pkgs.fishPlugins.autopair.src;
-            }
-            {
-              name = "done";
-              src = pkgs.fishPlugins.done.src;
-            }
-          ];
-
-          interactiveShellInit = lib.mkAfter ''
-            # Scripts must bypass interactive command wrappers.
-            set -p fish_function_path ${./interactive} ${pins.safe-rm}/functions
-            bind escape,escape 'fish_commandline_prepend sudo'
-            set -g fish_greeting
-            set -g __done_notification_urgency_level low
-            set -g __done_min_cmd_duration 30000
-
-            function clear --description 'Clear the screen and the command line'
-                command clear
-                commandline -f clear-screen
-            end
-
-            function prompt_newline --on-event fish_postexec
-                printf "\n"
-            end
-
-            set -gx LESS_TERMCAP_mb \e'[1;34m'
-            set -gx LESS_TERMCAP_md $LESS_TERMCAP_mb
-            set -gx LESS_TERMCAP_so \e'[1;33m'
-            set -gx LESS_TERMCAP_se \e'[0;10m'
-            set -gx LESS_TERMCAP_us \e'[4;35m'
-            set -gx LESS_TERMCAP_ue $LESS_TERMCAP_se
-            set -gx LESS_TERMCAP_me $LESS_TERMCAP_se
-            set -gx GROFF_NO_SGR 1
-          '';
-        };
-
-        home.packages = [ pkgs.ouch ];
-
-        xdg.configFile."fish/functions" = {
-          source = ./functions;
-          recursive = true;
-        };
-      };
+    homeManager.desktop.programs.noctalia.settings.theme.templates.user.fish = {
+      input_path = "${./fish.theme}";
+      output_path = "$XDG_CONFIG_HOME/fish/themes/Noctalia.theme";
+      post_hook = "fish -c 'yes | fish_config theme save Noctalia'";
+    };
   };
 }

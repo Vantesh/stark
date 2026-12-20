@@ -10,7 +10,7 @@ let
   };
 in
 {
-  options.apps = lib.genAttrs [ "shell" "desktop" ] (
+  options.apps = lib.genAttrs [ "desktop" ] (
     _:
     lib.mkOption {
       type = lib.types.attrsOf lib.types.deferredModule;
