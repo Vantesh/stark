@@ -24,11 +24,9 @@ def test_failure_logs_exclude_command_secrets(installer, monkeypatch, tmp_path, 
     assert "private-value" not in text + captured.out + captured.err
 
 
-def test_progress_ignores_malformed_nix_events(installer, monkeypatch):
-    ui = installer.ui
-    monkeypatch.setattr(ui, "progress", "")
-    activities = {}
-    ui.nix_progress(b'@nix {"action":"start","type":104,"id":42}', activities)
-    ui.nix_progress(b'@nix {"action":"result","type":105,"id":42,"fields":[3,8,1,0]}', activities)
-    ui.nix_progress(b"@nix truncated", activities)
-    assert ui.progress.strip() == "builds 3/8"
+def test_drive_summary_escapes_control_characters(installer, capsys):
+    installer.ui.fields(Model="SSD\nSerial  fake", Serial="demo\x1b[2J")
+    assert capsys.readouterr().out.splitlines() == [
+        r"  Model   SSD\nSerial  fake",
+        r"  Serial  demo\x1b[2J",
+    ]

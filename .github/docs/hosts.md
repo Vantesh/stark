@@ -3,9 +3,7 @@
 > *“If this is gonna be my workstation, I want it well-lit.”*<br>
 > — Tony Stark, *Iron Man* (2008)
 
-For new desktops, the [installer](install.md#pick-a-host) asks for a
-hostname and a login name (up to 31 characters). It creates two files in
-`hosts/HOSTNAME/`.
+`./install --generate HOSTNAME` creates two files in `hosts/HOSTNAME/`.
 
 - `hardware.nix` contains the detected hardware configuration.
 - `default.nix` sets the login, [profiles](architecture.md#profiles) and
