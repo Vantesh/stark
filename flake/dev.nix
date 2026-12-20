@@ -51,15 +51,7 @@
             pkgs.actionlint
             pkgs.gitleaks
             pkgs.lychee
-            (pkgs.writeShellScriptBin "tack" ''
-              if [[ ''${1-} == update && -z ''${GITHUB_TOKEN:-}''${GH_TOKEN:-} &&
-                    ''${TACK_NO_TOKEN:-} != 1 && ''${TACK_NIX_CONF_TOKENS:-} != 1 ]]; then
-                if token=$(${lib.getExe pkgs.gh} auth token --hostname github.com 2>/dev/null); then
-                  export GH_TOKEN="$token"
-                fi
-              fi
-              exec ${lib.getExe pkgs.tack} "$@"
-            '')
+            (import ./tack.nix { inherit pkgs; })
           ];
       };
       formatter = pkgs.nixfmt-tree.override {
@@ -89,6 +81,9 @@
           inherit (self'.packages) stark;
         }
         // {
+          # TODO: Once pinned Nixpkgs ships Arbitre (NixOS/nixpkgs#604031), replace
+          # Actionlint here and in the dev shell. Check workflows and Dependabot
+          # offline with ShellCheck and remove the ubuntu-26.04 label workaround.
           actionlint = pkgs.runCommand "actionlint" { } ''
             cd ${workflows}
             ${lib.getExe pkgs.actionlint} -config-file .github/actionlint.yaml .github/workflows/*.y*ml

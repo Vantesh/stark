@@ -34,19 +34,29 @@ def checkout_path() -> Path:
 
 def enter_checkout() -> None:
     checkout = checkout_path()
-    if not (checkout / ".git").is_dir():
-        sys.exit(f"Expected a Git checkout at {checkout}. Set NH_OS_FLAKE to its root.")
+    metadata = checkout / ".git"
+    invalid = f"Expected a Git checkout at {checkout}. Set NH_OS_FLAKE to its root."
+    if metadata.is_symlink() or not (metadata.is_dir() or metadata.is_file()):
+        sys.exit(invalid)
     os.chdir(checkout)
     os.environ.pop("TACK_DIR", None)
     for name in subprocess.check_output(
         ["git", "rev-parse", "--local-env-vars"], text=True
     ).split():
         os.environ.pop(name, None)
-    paths = subprocess.check_output(
-        ["git", "rev-parse", "--show-toplevel", "--absolute-git-dir"], text=True
-    ).splitlines()
-    if Path(".git").is_symlink() or paths != [str(checkout), str(checkout / ".git")]:
-        sys.exit(f"Expected a Git checkout at {checkout}.")
+    try:
+        root, git_dir = subprocess.check_output(
+            ["git", "rev-parse", "--show-toplevel", "--absolute-git-dir"], text=True
+        ).splitlines()
+        if root != str(checkout):
+            sys.exit(invalid)
+        if Path(git_dir) != metadata:
+            # A linked worktree's private Git directory points back to its .git file.
+            backlink = Path(git_dir) / "gitdir"
+            if (backlink.parent / backlink.read_text().removesuffix("\n")).resolve() != metadata:
+                sys.exit(invalid)
+    except (subprocess.CalledProcessError, ValueError, OSError):
+        sys.exit(invalid)
 
 
 def pins_changed() -> bool:
@@ -77,7 +87,10 @@ def update_pins(names: list[str], exclude: list[str]) -> None:
         sys.exit("Commit or stash changes in .tack/ before updating.")
     log("Updating Tack pins…")
     flags = [f"--exclude={name}" for name in exclude]
-    subprocess.run(["nix", "develop", "-c", "tack", "update", *flags, *names], check=True)
+    subprocess.run(
+        ["nix", "shell", "-f", "./flake/tack.nix", "-c", "tack", "update", *flags, *names],
+        check=True,
+    )
     changes = subprocess.check_output(
         ["git", "status", "--short", "-uno", "--", ".", ":(exclude).tack"], text=True
     )

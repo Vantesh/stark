@@ -35,7 +35,8 @@ def test_update_preserves_dirty_pins(pins, monkeypatch, checkout):
     assert pins.read_text() == "local edits"
 
 
-def test_failed_update_check_stops_without_activation(pins, tmp_path, monkeypatch):
+@pytest.fixture
+def worktree(pins, tmp_path):
     pins.touch()
     subprocess.run(["git", "add", pins], check=True)
     subprocess.run(
@@ -51,13 +52,44 @@ def test_failed_update_check_stops_without_activation(pins, tmp_path, monkeypatc
         ],
         check=True,
     )
+    linked = tmp_path / "linked"
+    subprocess.run(["git", "worktree", "add", "-q", "--detach", linked], check=True)
+    return linked
+
+
+def test_build_uses_linked_checkout(worktree, tmp_path, monkeypatch, capfd):
+    nh = tmp_path / "nh"
+    nh.write_text("#!/bin/sh\npwd\n")
+    nh.chmod(0o700)
+    monkeypatch.setenv("PATH", str(tmp_path), prepend=":")
+    monkeypatch.setenv("NH_OS_FLAKE", str(worktree))
+    monkeypatch.setenv("GIT_DIR", str(tmp_path / ".git"))
+    monkeypatch.setattr("sys.argv", ["stark", "build"])
+    stark.main()
+    assert capfd.readouterr().out.strip() == str(worktree)
+
+
+@pytest.mark.parametrize("metadata", [None, "invalid", "copied"])
+def test_rejects_non_checkout(worktree, monkeypatch, metadata):
+    nested = worktree / "nested"
+    nested.mkdir()
+    if metadata:
+        pointer = (worktree / ".git").read_text() if metadata == "copied" else metadata
+        (nested / ".git").write_text(pointer)
+    monkeypatch.setenv("NH_OS_FLAKE", str(nested))
+    with pytest.raises(SystemExit, match="Expected a Git checkout"):
+        stark.enter_checkout()
+
+
+def test_failed_update_check_stops_without_activation(worktree, tmp_path, monkeypatch):
+    monkeypatch.setenv("NH_OS_FLAKE", str(worktree))
     monkeypatch.setenv("PATH", str(tmp_path), prepend=":")
     monkeypatch.setattr("sys.argv", ["stark", "update", "desktop", "--exclude", "editor"])
     for name, script in {
         "nix": """
             if [ "$1" = flake ] && [ "$2" = check ]; then exit 7; fi
-            if [ "$1" != develop ] || [ "$2" != -c ]; then exit 2; fi
-            shift 2
+            if [ "$1" != shell ] || [ "$2" != -f ] || [ "$4" != -c ]; then exit 2; fi
+            shift 4
             exec "$@"
         """,
         "tack": """
@@ -72,5 +104,6 @@ def test_failed_update_check_stops_without_activation(pins, tmp_path, monkeypatc
         stark.main()
     assert error.value.code == 7
     assert Path("arguments").read_text().splitlines() == ["update", "--exclude=editor", "desktop"]
-    assert pins.read_text() == "updated\n"
+    assert (worktree / ".tack/pins.toml").read_text() == "updated\n"
+    assert (tmp_path / ".tack/pins.toml").read_text() == ""
     assert not Path("activated").exists()

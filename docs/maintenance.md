@@ -16,9 +16,9 @@ the generations in use.
 
 For boot overrides, check `sudo bootctl list`.
 
-The shell profile points `NH_OS_FLAKE` at `~/Projects/stark`. To inspect
-another checkout, run `NH_OS_FLAKE=. stark check` there. Without the
-profile, try `nix run .#stark -- --help` from a Stark checkout.
+With the CLI enabled, the shell profile sets `NH_OS_FLAKE` to `~/Projects/stark`.
+To inspect another checkout or linked worktree, run `NH_OS_FLAKE=. stark check`
+at its root. To run the CLI without installing it, use `nix run .#stark -- --help`.
 The [storage commands](storage.md#before-rebooting) inspect the running
 host, even when `NH_OS_FLAKE` points elsewhere.
 
@@ -63,7 +63,8 @@ Commit or stash changes under `.tack/` first. List pins and groups with
 | One pin or group | `stark update nixpkgs` or `stark update core` |
 | All except one pin or group | `stark update --exclude nixpkgs` |
 
-Updates run checks without activating changes. Review `git diff` before
+Updates check changes without activating them. If the pins are unchanged
+and the clean checkout is already deployed, Stark skips the checks. Review `git diff` before
 [rebuilding](#rebuild).
 
 ## Firmware updates
