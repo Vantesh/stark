@@ -1,4 +1,5 @@
 {
+  inputs,
   mkHost,
   lib,
   pkgs,
@@ -62,6 +63,7 @@ in
       ;
   };
   disabled-apps = builtins.seq config.system.build.toplevel.drvPath pkgs.emptyFile;
+  exports = import ./exports.nix { inherit inputs pkgs; };
   installer-sizing = import ./installer/sizing.nix { inherit host pkgs; };
   ordinary-home = import ./storage/ordinary.nix { inherit mkHost lib pkgs; };
   stark = import ./stark/package.nix { inherit pkgs stark; };

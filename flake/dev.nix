@@ -1,4 +1,5 @@
 {
+  inputs,
   mkHost,
   lib,
   pins,
@@ -67,6 +68,7 @@
       checks =
         import ../checks {
           inherit
+            inputs
             mkHost
             lib
             pkgs
