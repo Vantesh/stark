@@ -40,6 +40,9 @@ in
   backups = import ./home/backups.nix { inherit pkgs home; };
   disabled-apps = import ./apps/disabled.nix { inherit config pkgs sandbox; };
   installer-sizing = import ./installer/sizing.nix { inherit host pkgs; };
+  noctalia-config = config.system.build.noctaliaCheck;
+  noctalia-enabled = enabled.config.system.build.noctaliaCheck;
+  noctalia-unknown = import ./apps/noctalia.nix { inherit config pkgs; };
   nix-maintenance = import ./system/maintenance.nix { inherit config lib pkgs; };
 }
 // lib.optionalAttrs (config.apps ? atuin && config.apps ? opencode) {

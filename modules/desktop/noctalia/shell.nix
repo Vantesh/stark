@@ -9,6 +9,14 @@
     let
       home = config.home-manager.users.${config.stark.user};
       settings = home.xdg.configFile."noctalia/config.toml".source;
+      validate = pkgs.writeShellScript "validate-noctalia" ''
+        set -eo pipefail
+        ${lib.getExe config.programs.noctalia.package} config validate "$1" 2>&1 | tee validation.log
+        # Noctalia 5.8 exits successfully even when it ignores a typo.
+        if grep -Eq ': unknown (section|setting)' validation.log; then
+          exit 1
+        fi
+      '';
     in
     {
       programs.noctalia = {
@@ -18,10 +26,12 @@
       };
 
       # Home Manager skips its check when it doesn't install the package.
-      system.build.noctaliaCheck = pkgs.runCommand "noctalia-config" { } ''
-        ${lib.getExe config.programs.noctalia.package} config validate ${settings}
-        touch "$out"
-      '';
+      system.build.noctaliaCheck =
+        pkgs.runCommand "noctalia-config" { passthru = { inherit validate; }; }
+          ''
+            ${validate} ${settings}
+            touch "$out"
+          '';
       system.checks = [ config.system.build.noctaliaCheck ];
 
       # Noctalia's clear command preserves pinned entries.
