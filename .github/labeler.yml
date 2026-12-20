@@ -1,0 +1,45 @@
+changed-files-labels-limit: 3
+
+installer:
+  - changed-files:
+      - any-glob-to-any-file: [install, installer/**, checks/installer/**]
+storage:
+  - changed-files:
+      - any-glob-to-any-file:
+          - profiles/storage.nix
+          - modules/system/{storage/**,homeState.nix,preservation.nix,backups.nix}
+          - checks/{home,storage}/**
+desktop:
+  - changed-files:
+      - any-glob-to-any-file: [profiles/desktop.nix, modules/desktop/**, 'checks/apps/{desktop,noctalia,themes}.nix']
+apps:
+  - changed-files:
+      - any-glob-to-any-file: ['profiles/{shell,apps}.nix', modules/apps/**, checks/apps/**]
+agents:
+  - changed-files:
+      - any-glob-to-any-file: [profiles/agents.nix, modules/agents/**, checks/agents/**]
+cli:
+  - changed-files:
+      - any-glob-to-any-file: [cli/**, modules/apps/stark/**, checks/stark/**]
+hosts:
+  - changed-files:
+      - any-glob-to-any-file: [hosts/**, flake/hosts.nix]
+nix:
+  - changed-files:
+      - any-glob-to-any-file:
+          - flake.nix
+          - flake/{exports,dev}.nix
+          - profiles/{default,system,personal}.nix
+          - modules/*.nix
+          - modules/system/*.nix
+          - checks/{default,exports}.nix
+          - checks/system/**
+ci:
+  - changed-files:
+      - any-glob-to-any-file: ['.github/{actions,workflows}/**', '.github/{actionlint.yaml,labeler.yml}', .githooks/**]
+dependencies:
+  - changed-files:
+      - any-glob-to-any-file: [.tack/**, .github/renovate.json]
+documentation:
+  - changed-files:
+      - any-glob-to-any-file: ['*.md', docs/**, checks/README.md, .github/assets/**]

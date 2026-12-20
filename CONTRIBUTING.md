@@ -132,4 +132,9 @@ Keep each pull request focused on one change. Use the [template](.github/PULL_RE
 to explain what changed, why and how you tested it. Mention any checks
 you couldn’t run.
 
+The [labeler](.github/labeler.yml) manages area labels. It skips adding
+more than three labels at once. Use other labels for manual triage.
+On a new repository, keep `documentation` and create `installer`, `storage`,
+`desktop`, `apps`, `agents`, `cli`, `hosts`, `nix`, `ci` and `dependencies`.
+
 Report vulnerabilities [privately](SECURITY.md).

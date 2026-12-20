@@ -55,6 +55,7 @@ jobs:
         uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03 # v8.1.4
         with:
           branch: automation/tack-update
+          labels: dependencies
           add-paths: .tack/
           sign-commits: true
           commit-message: "chore(deps): update Tack pins"

@@ -15,6 +15,10 @@ The `Checks` job runs on pull requests and pushes to `main`.
 | Both | Run both checks |
 | Anything else, including pins or agent instructions | `nix flake check -L` includes both |
 
+PR titles and labels run separately. The labeler reads the base repository’s
+rules without checking out PR code. The weekly Tack job checks pins before
+opening its update PR.
+
 To check one file or feature in the development shell:
 
 ```sh
