@@ -30,14 +30,14 @@ With Secure Boot enabled, choose an entry signed with a trusted key.
   the entry ID with `sudo bootctl list`, then run `sudo bootctl set-oneshot ID`
   to select it for the next boot only.
 
-After rebooting, run `stark gen` and check the previous boot with `sudo journalctl -b -1`.
+After rebooting, run `stark list` and [check the previous boot’s logs](maintenance.md#read-previous-logs).
 Booting an older generation changes `booted` but leaves the system profile
 (`profile`), checkout, `/home` and `/persist` in place. Keep the working entry
 until you’ve tested a fix.
 
 ## Recover source from a generation
 
-**Recover files before pruning the generation.** Run `stark gen` and
+**Recover files before pruning the generation.** Run `stark list` and
 replace `42` below with its number, or use `generation=/run/booted-system`
 for the system you booted. You don’t need a checkout.
 
@@ -99,7 +99,7 @@ or database, never all of `/persist`.
 ## Restore application data
 
 After [first boot](install.md#first-boot), stop the app. Check
-`/etc/stark/home-state.json` for the declaration and `findmnt -T PATH` for
+`stark inspect persist` for the declaration and `findmnt -T PATH` for
 the live mount. If the destination is on tmpfs, keep the backup elsewhere
 until you [declare the path and reboot](storage.md#declare-application-state).
 
@@ -165,7 +165,7 @@ Check these paths relative to `/mnt/inspect`. **Don’t remove entries from
 | Path | Expected |
 | --- | --- |
 | `@persist/.required` | Every listed path exists under `@persist` as a nonempty regular file. |
-| [All seven subvolumes](storage.md#disk-encryption) | Each appears in the subvolume list. An ordinary directory won’t work. |
+| [All seven subvolumes](storage.md#disk-layout) | Each appears in the subvolume list. An ordinary directory won’t work. |
 | `@snapshots` | Root-owned, mode `0700` |
 | `@cache` | Root-owned, mode `0755` |
 | `@cache/users/<user>` | Same owner as `@home/<user>`, mode `0700` |
@@ -210,7 +210,7 @@ from garbage collection.
    the same name in the current directory. Skip identical links. **Stop on
    any conflict or unexpected file.** Restore only missing links, for example:
    `sudo ln -PT .stark-prune/system-2-link system-2-link`.
-3. Check `stark gen`, run `sudo ./system/bin/switch-to-configuration boot`
+3. Check `stark list`, run `sudo ./system/bin/switch-to-configuration boot`
    and verify the default and fallback entries with `sudo bootctl list`
    before rebooting. On failure, keep the saved links.
 4. Run `sudo flock -s /nix/var/nix/gc.lock true` to wait for any Nix garbage

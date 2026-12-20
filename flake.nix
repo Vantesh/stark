@@ -26,8 +26,9 @@
           ./profiles
         ];
         # Tack pins aren't in self.inputs, where flake-parts normally finds Nixpkgs.
-        perSystem = { system, ... }: {
+        perSystem = { system, pkgs, ... }: {
           _module.args.pkgs = pins.nixpkgs.legacyPackages.${system};
+          packages.stark = import ./cli { inherit pkgs; };
         };
         touchup.attr.modules.enable = false;
       };

@@ -34,7 +34,9 @@
           end = [
             "sysmon"
             "tray"
-            "updates"
+          ]
+          ++ lib.optional (widget ? updates) "updates"
+          ++ [
             "group:controls"
             "battery"
             "notifications"

@@ -32,6 +32,7 @@ in
       gh
       helix
       rbw
+      stark
       television
       ;
   };

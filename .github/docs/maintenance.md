@@ -3,156 +3,137 @@
 > *“How’d you solve the icing problem?”*<br>
 > — Tony Stark, *Iron Man* (2008)
 
-`stark` uses `$NH_OS_FLAKE`, so you can run it from any directory.
+## Inspect the system
 
-Each saved configuration is a generation. `stark status` shows the booted
-generation (`booted`), the running configuration (`active`) and the default
-for the next boot (`profile`). Check `sudo bootctl list` for overrides.
+`stark check` shows the checkout, failed units, boot overrides and
+the generations in use.
+
+| Label | Configuration |
+| --- | --- |
+| `booted` | Loaded at startup |
+| `active` | Running now, including temporary changes from `stark test` |
+| `profile` | Default for the next boot unless an EFI setting overrides it |
+
+For boot overrides, check `sudo bootctl list`.
+
+The shell profile points `NH_OS_FLAKE` at `~/Projects/stark`. To inspect
+another checkout, run `NH_OS_FLAKE=. stark check` there. Without the
+profile, try `nix run .#stark -- --help` from a Stark checkout.
+The [storage commands](storage.md#before-rebooting) inspect the running
+host, even when `NH_OS_FLAKE` points elsewhere.
 
 ## Rebuild
 
-Rebuilds preserve the [disk layout](storage.md#disk-encryption).
-Include new files in the build with `git add -N PATH`.
+Include new files with `git add -N PATH`. Keep secrets out of the flake:
+anyone on the machine can read its copy in the Nix store.
 
-<table>
-  <thead>
-    <tr>
-      <th align="left" width="34%">Command</th>
-      <th align="left" width="600">Running now</th>
-      <th align="left" width="600">Next boot</th>
-    </tr>
-  </thead>
-  <tbody>
-    <tr>
-      <td><code>stark build</code></td>
-      <td>Unchanged</td>
-      <td>Unchanged</td>
-    </tr>
-    <tr>
-      <td><code>stark test</code></td>
-      <td>New config</td>
-      <td>Unchanged</td>
-    </tr>
-    <tr>
-      <td><code>stark boot</code></td>
-      <td>Unchanged</td>
-      <td>New config</td>
-    </tr>
-    <tr>
-      <td><code>stark switch</code></td>
-      <td>New config</td>
-      <td>New config</td>
-    </tr>
-  </tbody>
-</table>
+| Goal | Command |
+| --- | --- |
+| Build without activating | `stark build` |
+| Try the configuration until reboot | `stark test` |
+| Apply on the next boot | `stark boot` |
+| Apply now and on future boots | `stark switch` |
 
-Use `stark boot` for kernel updates. Even with `stark switch`, a new kernel
-takes effect only after a reboot.
+Use `stark boot` for kernel updates and mount changes. Both need a reboot.
+For [changes to app persistence](storage.md#declare-application-state),
+back up the affected data first.
 
 ## Apply a reviewed update
 
-Test any pending boot changes first. With a clean checkout on `main`, run
+Test any pending boot changes first. Start with a clean checkout on `main`:
 
 ```sh
 cd "$NH_OS_FLAKE" && git pull --ff-only origin main
 ```
 
-After the [checks](#checks) pass, run `stark boot`. Check for boot overrides,
-[save temporary files](storage.md#before-rebooting) and reboot.
-Verify the result with `stark status`. If startup fails, see [Recovery](recovery.md).
+1. Run the [checks](#checks). If they pass, run `stark boot`.
+2. Check `sudo bootctl list` for overrides, [save temporary files](storage.md#before-rebooting)
+   and reboot.
+3. Verify the new generation with `stark check`. If startup fails,
+   [boot a working generation](recovery.md#select-a-working-generation).
 
 ## Refresh pins locally
 
-Commit or stash any changes under `.tack/` first. `stark update` refreshes
-the selected pins and runs checks without applying the changes.
+Commit or stash changes under `.tack/` first. List pins and groups with
+`stark list pins`.
 
-<table>
-  <thead>
-    <tr>
-      <th align="left" width="34%">Command</th>
-      <th align="left" width="1200">Selection</th>
-    </tr>
-  </thead>
-  <tbody>
-    <tr>
-      <td><code>stark update --list</code></td>
-      <td>List available pins and groups</td>
-    </tr>
-    <tr>
-      <td><code>stark update</code> or <code>Super+U</code></td>
-      <td>All pins</td>
-    </tr>
-    <tr>
-      <td><code>stark update NAME</code></td>
-      <td>One pin or group</td>
-    </tr>
-    <tr>
-      <td><code>stark update --exclude NAME</code></td>
-      <td>All except the named pin or group</td>
-    </tr>
-  </tbody>
-</table>
+| Update | Command |
+| --- | --- |
+| All pins | `stark update` or **Super+U** on the desktop |
+| One pin or group | `stark update nixpkgs` or `stark update core` |
+| All except one pin or group | `stark update --exclude nixpkgs` |
 
-Review `git diff` before [rebuilding](#rebuild). Resolve failed checks first.
+Updates run checks without activating changes. Review `git diff` before
+[rebuilding](#rebuild).
 
 ## Firmware updates
 
-Linux firmware and CPU microcode come from Nixpkgs. Run `stark update nixpkgs`,
-review the changes, then run `stark boot` and reboot.
+For **Linux firmware and CPU microcode**, [update the Nixpkgs pin](#refresh-pins-locally),
+then run `stark boot` and reboot.
 
-For UEFI and device updates through `fwupd`, connect AC power and have the
-LUKS disk passphrase ready. **Rolling back NixOS cannot undo a firmware update.**
+For **UEFI and device firmware**, use [fwupd](https://github.com/fwupd/fwupd#basic-usage-flow-command-line)
+on supported devices. **Rolling back NixOS cannot undo these updates.**
+Connect AC power and have the LUKS passphrase ready in case
+[TPM unlock](secureboot.md#tpm-unlock) fails.
 
 1. Run `fwupdmgr refresh`, then review `fwupdmgr get-updates`.
 2. Run `fwupdmgr update` and follow the reboot prompts.
-3. Check versions with `fwupdmgr get-devices`. If [TPM unlock](secureboot.md#tpm-unlock)
-   fails, use the passphrase.
+3. Check the installed versions with `fwupdmgr get-devices`.
+
+## Compare generations
+
+To compare the booted and active configurations, run:
+
+```sh
+diff -ru /run/booted-system/src /run/current-system/src
+```
+
+`stark check` shows the sources for `booted`, `active` and `profile`.
+[Recover files](recovery.md#recover-source-from-a-generation) before pruning.
+
+Run `stark list` to see all generations, including those hidden from the
+boot menu. Give 42 a test flight before retiring 41.
+
+| Compare | Command |
+| --- | --- |
+| The system profile with its predecessor | `stark diff` |
+| Generation 42 with its predecessor | `stark diff 42` |
+| Two specific generations | `stark diff 40 42` |
 
 ## Prune generations
 
-`stark gen` lists all generations, including those hidden from the boot menu.
-`stark gen diff 42` compares generation 42 with its predecessor.
-Give 42 a test flight before retiring 41.
+Wait for any activation to finish. Check `sudo bootctl list` and keep a
+[working fallback](recovery.md#select-a-working-generation) in the menu.
 
-`stark gen prune` keeps the latest five generations by default and always
-protects `active`, `booted` and `profile`. To keep more, pass a count of at
-least five, e.g. `stark gen prune 10`.
+`stark prune` keeps the latest five generations plus `active`, `booted`
+and `profile`. To keep ten, run `stark prune 10`.
 
-Before confirming, check that the boot menu will still have a
-[working fallback](recovery.md#select-a-working-generation).
+EFI overrides block pruning. If updating the boot menu fails, Stark restores
+the generation links. Fix the error and verify the menu before rebooting.
 
-Check `sudo bootctl list` if EFI settings block pruning. If the boot menu
-update fails, pruning restores the generation links. Fix the error and
-verify the menu before rebooting.
-
-### Recover an interrupted prune
-
-[Recover the saved generation links](recovery.md#recover-an-interrupted-prune)
+If a prune stops halfway, [recover the saved generation links](recovery.md#recover-an-interrupted-prune)
 before running another prune.
+
+## Read previous logs
+
+```sh
+journalctl --disk-usage
+journalctl --list-boots
+sudo journalctl -b -1 -k
+sudo journalctl -b -1 -u UNIT
+journalctl --user --list-boots
+journalctl --user -b BOOT_ID
+```
+
+For user logs, use the boot ID if the current boot has no entries yet.
+Journald keeps up to 14 days of archived logs, less under disk pressure.
 
 ## Checks
 
-Run from the repository root. The [VM tests](../../checks/README.md) need KVM.
+Run `nix flake check -L` from the repository root. For storage or installer
+changes, also run the corresponding [VM test](../../checks/README.md) with KVM:
 
-<table>
-  <thead>
-    <tr>
-      <th align="left" width="34%">Change</th>
-      <th align="left" width="1200">Command</th>
-    </tr>
-  </thead>
-  <tbody>
-    <tr>
-      <td>All changes</td>
-      <td><code>nix flake check -L</code></td>
-    </tr>
-    <tr>
-      <td>Storage</td>
-      <td>Also run <code>nix build --no-link -f checks/storage/persistence-vm.nix</code></td>
-    </tr>
-    <tr>
-      <td>Installer</td>
-      <td>Also run <code>nix build --no-link -f checks/installer/vm.nix</code></td>
-    </tr>
-  </tbody>
-</table>
+| Change | Command |
+| --- | --- |
+| Storage | `nix build --no-link -f checks/storage/persistence-vm.nix` |
+| Installer | `nix build --no-link -f checks/installer/vm.nix` |

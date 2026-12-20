@@ -79,7 +79,7 @@ in local builds without staging its contents.
 Use `nixfmt` for Nix and `ruff format` for Python. Keep formatting changes
 local to the code you’re editing.
 
-If you change a `stark` command, update its [Fish completions](modules/apps/stark/stark.fish)
+If you change a `stark` command, update its [Fish completions](cli/stark.fish)
 and the relevant [guide](README.md#documentation).
 
 ## Testing

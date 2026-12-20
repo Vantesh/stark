@@ -2,6 +2,7 @@
   mkHost,
   lib,
   pkgs,
+  stark,
 }:
 let
   # Exercise a second user without Jarvis's personal profile.
@@ -63,6 +64,7 @@ in
   disabled-apps = builtins.seq config.system.build.toplevel.drvPath pkgs.emptyFile;
   installer-sizing = import ./installer/sizing.nix { inherit host pkgs; };
   ordinary-home = import ./storage/ordinary.nix { inherit mkHost lib pkgs; };
+  stark = import ./stark/package.nix { inherit pkgs stark; };
   hyprland-config = config.system.build.hyprlandCheck;
   hyprland-enabled = enabled.config.system.build.hyprlandCheck;
   nix-maintenance = import ./system/maintenance.nix { inherit config lib pkgs; };
@@ -83,6 +85,18 @@ in
       ];
     assert standalone.programs.opencode.enable;
     assert !(servers standalone ? atuin);
+    pkgs.emptyFile;
+}
+// lib.optionalAttrs (config.apps ? stark && config.apps ? television) {
+  stark-television =
+    let
+      channel = user: user.xdg.configFile ? "television/cable/nixos-generations.toml";
+      standalone = without "stark";
+    in
+    assert channel enabled.config.home-manager.users.alice;
+    assert standalone.programs.television.enable && !(channel standalone);
+    assert standalone.xdg.configFile ? "television/cable/files.toml";
+    assert !(channel (without "television"));
     pkgs.emptyFile;
 }
 // lib.optionalAttrs (config.apps ? chatgpt) {

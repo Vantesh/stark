@@ -2,6 +2,7 @@ let
   pins = import ../../.tack { };
   pkgs = pins.nixpkgs.legacyPackages.x86_64-linux;
   inherit (pkgs) lib;
+  stark = import ../../cli { inherit pkgs; };
   common = {
     virtualisation = {
       diskImage = null;
@@ -217,6 +218,15 @@ pkgs.testers.runNixOSTest {
           grep -Fx managed .config/demo/generated
           test ! -e .config/demo/settings
           runuser -u alice -- touch .config/demo/settings
+          runuser -u alice -- ${stark}/bin/stark inspect home > /tmp/preview
+          grep -Fx 'disposable\t.config/demo/settings' /tmp/preview
+          grep -Fx 'durable\t.local/share/demo' /tmp/preview
+          mkdir -p /persist/home/alice/.config/disabled
+          ${stark}/bin/stark inspect stale > /tmp/stale
+          grep -Fx home/alice/.config/disabled /tmp/stale
+          mount --bind /tmp /persist/home/alice/.config/disabled
+          if ${stark}/bin/stark inspect stale; then exit 1; fi
+          umount /persist/home/alice/.config/disabled
         """)
         assert current.succeed(ranges) == original_ranges
         current.succeed(f"""
