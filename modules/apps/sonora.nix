@@ -8,7 +8,7 @@
     packages.sonora = pins.sonora.packages.${system}.default;
   };
 
-  flake.modules.nixos.localDesktop = { config, ... }: {
+  flake.modules.nixos.desktopPolicy = { config, ... }: {
     nix.settings = lib.mkIf config.apps.sonora {
       extra-substituters = [ "https://sonora.cachix.org" ];
       extra-trusted-public-keys = [

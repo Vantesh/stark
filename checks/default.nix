@@ -12,7 +12,8 @@ let
       profiles.storage
       profiles.desktop
       profiles.agents
-      (import ../profiles/apps.nix { } {
+      (import ../profiles/apps.nix {
+        base = { };
         probe = { config, ... }: {
           xdg.configFile."probe/settings".text = "managed";
           xdg.mimeApps.defaultApplications."application/x-stark-probe" = [ "probe.desktop" ];
@@ -23,7 +24,7 @@ let
           persist.directories = [ "${config.xdg.dataHome}/probe" ];
           persist.files = [ "${config.xdg.stateHome}/probe-token" ];
         };
-      })
+      } "base" [ "probe" ])
     ];
     stark.user = "alice";
     home-manager.users.alice.xdg.dataHome = "/home/alice/.data";

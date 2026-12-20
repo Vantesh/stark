@@ -48,7 +48,8 @@ For configured apps, import one [app module](modules/apps/) in the profile.
 Split out `home.nix` only when the settings work in plain Home Manager.
 
 For a [per-host switch](profiles/apps.nix), define `flake.modules.homeManager.NAME`
-and add `NAME` to the profile’s `inherit (homeManager)` list.
+and add `NAME = ../modules/apps/NAME.nix;` to the profile’s `apps` set.
+That entry imports the module and enables it by default.
 
 Before removing an optional module, [disable it](docs/configuration.md#disable-an-app)
 on each affected host and rebuild so cleanup runs. Remove its file, profile

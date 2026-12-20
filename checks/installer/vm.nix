@@ -137,6 +137,10 @@ pkgs.testers.runNixOSTest {
       chmod -R u+w .
       cp ${./guest.nix} profiles/desktop.nix
       echo '{
+        flake.modules.nixos = {
+          shell = { };
+          desktopPolicy = { };
+        };
         imports = [
           ../modules/home.nix
           ../modules/system/boot.nix

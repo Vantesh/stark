@@ -58,7 +58,7 @@ your mounts and use the [NixOS installation tools](https://nixos.org/manual/nixo
 
 ### Disable an app
 
-Optional apps are on by default. Find the name under `inherit (homeManager)`
+Optional apps are on by default. Find the name in the `apps` set
 in the shell, desktop or agents profile. Set `apps.NAME = false;` in the
 host's `default.nix`, replacing `NAME` with that name. Remove the override
 to enable it again.

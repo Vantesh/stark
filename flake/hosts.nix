@@ -24,8 +24,9 @@ let
           storage
           ;
         desktop.imports = [
+          profiles.shell
           nixos.desktop
-          (nixos.localDesktop or { })
+          nixos.desktopPolicy
         ];
       };
   hostsDir = ../hosts;

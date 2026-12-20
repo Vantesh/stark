@@ -1,5 +1,5 @@
 {
-  flake.modules.nixos.localDesktop =
+  flake.modules.nixos.desktopPolicy =
     {
       config,
       lib,

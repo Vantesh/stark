@@ -4,7 +4,7 @@ let
 in
 {
   flake.modules = {
-    nixos.localDesktop = {
+    nixos.desktopPolicy = {
       nix.settings = {
         extra-substituters = [ "https://noctalia.cachix.org" ];
         extra-trusted-public-keys = [

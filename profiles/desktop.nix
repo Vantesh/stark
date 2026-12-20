@@ -1,22 +1,24 @@
 { config, ... }:
 let
   inherit (config.flake.modules) homeManager;
+  apps = {
+    brave = ../modules/apps/brave.nix;
+    btop = ../modules/apps/btop.nix;
+    cava = ../modules/apps/cava.nix;
+    evince = ../modules/apps/evince.nix;
+    imv = ../modules/apps/imv.nix;
+    localsend = ../modules/apps/localsend.nix;
+    mpv = ../modules/apps/mpv;
+    qbittorrent = ../modules/apps/qbittorrent.nix;
+    sonora = ../modules/apps/sonora.nix;
+    zed = ../modules/apps/zed;
+  };
 in
 {
-  imports = [
+  imports = builtins.attrValues apps ++ [
     ../modules/desktop/terminal.nix
-    ../modules/apps/brave.nix
-    ../modules/apps/btop.nix
-    ../modules/apps/cava.nix
-    ../modules/apps/evince.nix
-    ../modules/apps/imv.nix
     ../modules/apps/kitty
-    ../modules/apps/localsend.nix
     ../modules/apps/luciole.nix
-    ../modules/apps/mpv
-    ../modules/apps/qbittorrent.nix
-    ../modules/apps/sonora.nix
-    ../modules/apps/zed
     ../modules/desktop/appearance.nix
     ../modules/desktop/audio.nix
     ../modules/desktop
@@ -36,22 +38,5 @@ in
     ../modules/desktop/qtengine
   ];
 
-  flake.modules.nixos.localDesktop = { profiles, ... }: {
-    imports = [ profiles.shell ];
-  };
-
-  flake.modules.nixos.desktop = import ./apps.nix homeManager.desktop {
-    inherit (homeManager)
-      brave
-      btop
-      cava
-      evince
-      imv
-      localsend
-      mpv
-      qbittorrent
-      sonora
-      zed
-      ;
-  };
+  flake.modules.nixos.desktop = import ./apps.nix homeManager "desktop" (builtins.attrNames apps);
 }
