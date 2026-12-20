@@ -1,7 +1,7 @@
 {
   imports = [
     ../modules/home.nix
-    ../modules/apps/git.nix
+    ../modules/apps/git
     ../modules/system/storage
     ../modules/system/backups.nix
     ../modules/system/bluetooth.nix

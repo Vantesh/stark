@@ -5,9 +5,12 @@
 
 For a single host, set `stark.user` in `default.nix` and omit `profiles.personal`.
 
+Set your name and email with `git config --global user.name` and
+`git config --global user.email`. The writable Git config includes Stark’s defaults.
+
 To share an identity across hosts, set your login, time zone, Git name and
 email, GitHub username and **public** SSH signing key in
-[`personal.nix`](../../modules/personal.nix). Import `profiles.personal`
+[`personal.nix`](../../profiles/personal.nix). Import `profiles.personal`
 on each host and remove the separate `stark.user` setting.
 
 ## SSH with rbw
