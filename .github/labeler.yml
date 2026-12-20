@@ -36,7 +36,7 @@ nix:
           - checks/system/**
 ci:
   - changed-files:
-      - any-glob-to-any-file: ['.github/{actions,workflows}/**', '.github/{actionlint.yaml,labeler.yml}', .githooks/**]
+      - any-glob-to-any-file: [.github/workflows/**, '.github/{actionlint.yaml,labeler.yml}', .githooks/**]
 dependencies:
   - changed-files:
       - any-glob-to-any-file: [.tack/**, .github/dependabot.yml]

@@ -11,7 +11,7 @@ The `Checks` job runs on pull requests and pushes to `main`.
 | Changes | Local equivalent |
 | --- | --- |
 | Guides, project Markdown or artwork | `nix build --no-link .#checks.x86_64-linux.links` |
-| Workflows, local actions or actionlint configuration | `nix build --no-link .#checks.x86_64-linux.actionlint` |
+| Workflows or actionlint configuration | `nix build --no-link .#checks.x86_64-linux.actionlint` |
 | Both | Run both checks |
 | Anything else, including pins or agent instructions | `nix flake check -L` includes both |
 

@@ -17,7 +17,6 @@
       workflows = source (
         lib.fileset.unions [
           ../.github/workflows
-          ../.github/actions
           ../.github/actionlint.yaml
         ]
       );
@@ -91,10 +90,8 @@
         }
         // {
           actionlint = pkgs.runCommand "actionlint" { } ''
-            # Repository discovery enables validation of local action inputs.
-            mkdir .git
-            cp -r ${workflows}/.github .
-            ${lib.getExe pkgs.actionlint}
+            cd ${workflows}
+            ${lib.getExe pkgs.actionlint} -config-file .github/actionlint.yaml .github/workflows/*.y*ml
             touch "$out"
           '';
           links = pkgs.runCommand "markdown-links" { nativeBuildInputs = [ pkgs.cacert ]; } ''
