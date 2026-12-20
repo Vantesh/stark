@@ -49,7 +49,7 @@ the others in `imports`:
 | [`profiles.shell`](../profiles/shell.nix) | A command-line environment without a desktop |
 | [`profiles.desktop`](../profiles/desktop.nix) | A graphical session, including the shell |
 | [`profiles.agents`](../profiles/agents.nix) | Agent tools and [workspaces](storage.md#agent-workspaces-and-caches) |
-| [`profiles.personal`](../profiles/personal.nix) | A shared login, time zone and signing identity |
+| [`profiles.personal`](../profiles/personal.nix) | A shared login and signing identity |
 | [`profiles.storage`](../profiles/storage.nix) | The [encrypted layout and persistence policy](storage.md) used by the installer |
 
 For a new host with a custom disk layout, omit `profiles.storage`, define
@@ -78,11 +78,10 @@ with `git config --global`. Keep `include.path = stark` in
 
 ### Share an identity across hosts
 
-Replace my login, time zone, Git identity, GitHub username and **public**
+Replace my login, Git identity, GitHub username and **public**
 SSH signing key in [profiles/personal.nix](../profiles/personal.nix) before
 importing `profiles.personal`. This enables commit signing and SSH for your
-GitHub repositories. Local `stark.user` and `time.timeZone` settings take
-precedence over the profile defaults.
+GitHub repositories. A host’s `stark.user` takes precedence over the profile default.
 
 Before signing, run `ssh-add -l` locally and check that the agent offers
 the configured key. A remote session may use a forwarded agent instead.

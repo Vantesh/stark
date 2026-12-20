@@ -7,26 +7,22 @@ in
   flake.modules.nixos.personal = { config, lib, ... }: {
     stark.personal = true;
     stark.user = lib.mkDefault user;
-    time.timeZone = lib.mkDefault "Africa/Nairobi";
 
-    home-manager.users.${config.stark.user} = {
-      imports = [ ../modules/apps/git/home.nix ];
-      programs.git = {
-        settings = {
-          user = {
-            name = "Vantesh";
-            inherit email;
-          };
-          "url \"git@github.com:Vantesh/\"" = {
-            insteadOf = "https://github.com/Vantesh/";
-          };
+    home-manager.users.${config.stark.user}.programs.git = {
+      settings = {
+        user = {
+          name = "Vantesh";
+          inherit email;
         };
-        signing = {
-          key = "key::${publicKey}";
-          signByDefault = true;
-          format = "ssh";
-          allowedSigners = "${email} ${publicKey}";
+        "url \"git@github.com:Vantesh/\"" = {
+          insteadOf = "https://github.com/Vantesh/";
         };
+      };
+      signing = {
+        key = "key::${publicKey}";
+        signByDefault = true;
+        format = "ssh";
+        allowedSigners = "${email} ${publicKey}";
       };
     };
   };
