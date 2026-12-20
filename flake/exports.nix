@@ -21,7 +21,7 @@ in
         nixos.user
         nixos.shell
       ];
-      apps.stark = lib.mkDefault false;
+      apps = lib.optionalAttrs (homeManager ? stark) { stark = lib.mkDefault false; };
       home-manager.users.${config.stark.user} = {
         imports = [ homeManager.home ];
         home.stateVersion = lib.mkDefault config.system.stateVersion;

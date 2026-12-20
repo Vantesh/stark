@@ -57,10 +57,15 @@ let
     ];
   };
   combined = desktop.extendModules { modules = [ self.nixosModules.shell ]; };
+  hasCli =
+    host:
+    builtins.elem self.packages.${pkgs.stdenv.hostPlatform.system}.stark
+      host.config.home-manager.users.alice.home.packages;
+  optedIn = shell.extendModules { modules = [ { apps.stark = true; } ]; };
   consumer =
-    graphical:
-    { config, ... }:
+    graphical: host:
     let
+      inherit (host) config;
       home = config.home-manager.users.alice;
       logins = lib.filterAttrs (_: user: user.isNormalUser) config.users.users;
     in
@@ -68,7 +73,7 @@ let
     assert !(home.programs.git.settings ? user);
     assert builtins.attrNames logins == [ "alice" ];
     assert logins.alice.extraGroups == [ ];
-    assert !config.apps.stark;
+    assert !hasCli host;
     assert
       config.nix.settings.extra-substituters or [ ] == base.config.nix.settings.extra-substituters or [ ];
     assert
@@ -88,4 +93,5 @@ assert lib.all (name: self.homeModules ? ${name}) programs;
 assert consumer false shell;
 assert consumer true desktop;
 assert consumer true combined;
+assert shell.options.apps ? stark -> hasCli optedIn;
 pkgs.linkFarm "standalone-homes" (lib.mapAttrs standalone self.homeModules)
