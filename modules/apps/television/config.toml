@@ -1,6 +1,6 @@
 [shell_integration.channel_triggers]
 env = ["export", "unset"]
-dirs = ["cd", "ls", "rmdir", "z"]
+dirs = ["cd", "ls", "rmdir"]
 files = [
   "cat", "less", "head", "tail", "vim", "nano", "bat",
   "cp", "mv", "rm", "touch", "chmod", "chown", "ln",
@@ -13,4 +13,4 @@ git-branch = [
 ]
 git-log = ["git log", "git show"]
 docker-images = ["docker run"]
-git-repos = ["code", "hx", "git clone"]
+git-repos = ["git clone"]

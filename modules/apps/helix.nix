@@ -1,14 +1,25 @@
+let
+  editor = "hx";
+in
 {
   flake.modules.homeManager.helix =
-    { config, pkgs, ... }:
+    {
+      config,
+      lib,
+      pkgs,
+      ...
+    }:
     {
       imports = [ ./nixd.nix ];
       persist.directories = [ "${config.xdg.configHome}/helix" ];
       home.sessionVariables = {
-        EDITOR = "hx";
-        SUDO_EDITOR = "hx";
+        EDITOR = editor;
+        SUDO_EDITOR = editor;
       };
 
+      programs.television.settings.shell_integration.channel_triggers.git-repos =
+        lib.mkIf config.programs.television.enable
+          [ editor ];
       programs.helix = {
         enable = true;
         extraPackages = with pkgs; [
@@ -109,7 +120,7 @@
 
       programs = {
         kitty.keybindings."kitty_mod+alt+h" =
-          "launch --type=overlay --cwd=current --stdin-source=@screen_scrollback hx";
+          "launch --type=overlay --cwd=current --stdin-source=@screen_scrollback ${editor}";
         noctalia.settings.theme.templates.builtin_ids = lib.mkBefore [ "helix" ];
         helix = {
           settings.theme = "glass";
