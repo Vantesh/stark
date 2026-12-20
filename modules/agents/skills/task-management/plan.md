@@ -1,42 +1,23 @@
-# Example plan
+# Create a plan
 
-`.tmp/tasks/my-feature/task.json`:
+Use a lowercase, hyphenated plan name and a verifiable outcome for each task.
+Pass JSON on stdin:
 
-```json
+```sh
+~/.agents/skills/task-management/tasks create quickstart <<'JSON'
 {
-  "id": "my-feature",
-  "name": "Deployment review",
-  "status": "active",
-  "objective": "Check which files will change",
-  "context_files": [],
-  "reference_files": [],
-  "exit_criteria": ["Only the intended paths change"],
-  "subtask_count": 1,
-  "completed_count": 0,
-  "created_at": "2026-11-30T12:00:00Z",
-  "completed_at": null
+  "goal": "Fix the quickstart",
+  "done_when": "A new reader can follow the guide from a clean checkout",
+  "tasks": [
+    {"id": 1, "title": "Fix the example", "done_when": "The command runs", "files": ["README.md"]},
+    {"id": 2, "title": "Check links", "done_when": "Local links resolve", "depends_on": [1]}
+  ]
 }
+JSON
 ```
 
-`.tmp/tasks/my-feature/subtask_01.json`:
+Use stable positive IDs and put prerequisites first. Add `files` to the
+plan or task when useful. Set `parallel: true` only for independent work.
 
-```json
-{
-  "id": "my-feature-01",
-  "seq": "01",
-  "title": "Preview deployment",
-  "status": "pending",
-  "depends_on": [],
-  "parallel": false,
-  "context_files": [],
-  "reference_files": [],
-  "acceptance_criteria": ["The diff contains no unexpected paths"],
-  "deliverables": ["List of changed paths"],
-  "started_at": null,
-  "completed_at": null,
-  "completion_summary": null
-}
-```
-
-Use the actual creation time. For a dependent task, use `subtask_02.json`,
-update `id` and `seq`, set `depends_on` to `["01"]`, and increment `subtask_count`.
+To revise the scope, edit `.tmp/tasks/PLAN.json` and validate with `show PLAN`.
+Preserve IDs, checkpoints and results. Use `update` for progress.

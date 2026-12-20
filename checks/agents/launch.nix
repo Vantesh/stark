@@ -21,7 +21,6 @@ in
 assert disabled.agents.launchers == { };
 pkgs.runCommand "agent-launch" { } ''
   test -f ${disabled.home.file.".agents/skills".source}/grilling/SKILL.md
-  test -x ${disabled.home.file.".agents/skills".source}/task-management/router.sh
   export PATH="${pkgs.lib.concatStringsSep ":" home.home.sessionPath}:$PATH"
   substitute "$(command -v probe)" probe \
     --replace-fail /home/alice "$PWD/alice"

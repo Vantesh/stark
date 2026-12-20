@@ -72,6 +72,7 @@ let
 in
 {
   agent-launch = import ./agents/launch.nix { inherit pkgs host; };
+  agent-tasks = import ./agents/tasks.nix { inherit pkgs home; };
   backups = import ./home/backups.nix { inherit pkgs home; };
   home-state = import ./home/state.nix {
     host = enabled;
