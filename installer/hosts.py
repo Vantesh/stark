@@ -80,6 +80,7 @@ def create_host(host):
             f"""{{ profiles, ... }}:
 {{
   imports = [
+    ./hardware.nix
     profiles.desktop
   ];
   stark.user = "{user}";

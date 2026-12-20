@@ -40,8 +40,9 @@ let
       ../../flake.nix
       ../../install
       ../../installer
-      ../../modules/core/hosts.nix
-      ../../modules/core/home.nix
+      ../../flake
+      ../../modules/home.nix
+      ../../modules/system/homeState.nix
       ../../modules/system/storage
       ../../modules/system/boot.nix
       ../../modules/system/nix.nix
@@ -122,10 +123,22 @@ pkgs.testers.runNixOSTest {
       cp -r ${source} /root/project
       cd /root/project
       chmod -R u+w .
-      cp ${./guest.nix} modules/desktop.nix
+      mkdir profiles
+      cp ${./guest.nix} profiles/desktop.nix
+      echo '{
+        imports = [
+          ../modules/home.nix
+          ../modules/system/boot.nix
+          ../modules/system/homeState.nix
+          ../modules/system/nix.nix
+          ../modules/system/storage
+          ./desktop.nix
+        ];
+      }' > profiles/default.nix
       git init -b main
       git add .
       git -c user.name=test -c user.email=test@example.org commit -m fixture
+      touch private-untracked
       echo untouched >/dev/disk/by-id/virtio-target
       python3 - <<'PY'
     import pexpect, shutil, subprocess, sys
@@ -257,6 +270,12 @@ pkgs.testers.runNixOSTest {
           while read -r path; do test -s "/persist/$path"; done </persist/.required
           cd /home/alice/Projects/stark
           test "$(stat -c %U .)" = alice
+          src=/run/current-system/src
+          test -L "$src"
+          test ! -e "$src/.git"
+          test ! -e "$src/private-untracked"
+          cmp hosts/atlas/hardware.nix "$src/hosts/atlas/hardware.nix"
+          test "$(stat -c %U .)" = alice
           staged=$(runuser -u alice -- git diff --cached --name-only)
           test "$staged" = "$(printf '%s\\n' hosts/atlas/default.nix hosts/atlas/hardware.nix)"
           test ! -e /etc/{marker}
@@ -270,6 +289,7 @@ pkgs.testers.runNixOSTest {
               systemctl start nix-gc.service
               test "$(readlink -f "$profile")" = "$before"
               test -x "$before/bin/switch-to-configuration"
+              test -s "$before/src/flake.nix"
             """)
             current.succeed("touch /etc/first")
             current.execute("systemctl hibernate >&2 &", check_return=False)

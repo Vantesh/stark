@@ -1,24 +1,11 @@
 # Modules and profiles
 
 [The flake](../../flake.nix) discovers [hosts](hosts.md) automatically.
-It loads every `.nix` file under `modules/` unless the file or a parent
-directory starts with `_`.
-
-## Module layout
-
-```text
-modules/
-├── core/              Host discovery, profiles and Home Manager
-├── system/            Shared services, boot and storage
-├── desktop/           Display, audio and font settings
-├── apps/              App settings, file associations and window rules
-├── personal.nix       Git identity, signing key and time zone
-└── xdg.nix            XDG base directories and user folders
-```
+[Profiles](../../profiles/) explicitly import modules. Each host imports its hardware and selects the profiles it needs.
 
 ## Profiles
 
-Each [profile](../../modules/core/profiles.nix) enables its applications
+Each [profile](../../profiles/) enables its applications
 by default. Home Manager applies the settings for the login user.
 
 <table>

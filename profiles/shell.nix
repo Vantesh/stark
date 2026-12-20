@@ -1,0 +1,23 @@
+{
+  imports = [
+    ../modules/apps/atuin
+    ../modules/apps/bash.nix
+    ../modules/apps/bat.nix
+    ../modules/apps/direnv.nix
+    ../modules/apps/fastfetch
+    ../modules/apps/fish
+    ../modules/apps/fd.nix
+    ../modules/apps/helix.nix
+    ../modules/apps/lez
+    ../modules/apps/mise.nix
+    ../modules/apps/nixIndex.nix
+    ../modules/apps/packages.nix
+    ../modules/apps/rbw
+    ../modules/apps/stark
+    ../modules/apps/starship
+    ../modules/apps/television
+    ../modules/apps/ripgrep.nix
+    ../modules/apps/zoxide.nix
+    ../modules/xdg.nix
+  ];
+}

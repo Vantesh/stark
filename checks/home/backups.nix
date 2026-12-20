@@ -1,6 +1,14 @@
 { pkgs, home }:
 let
-  inherit (home.home) activation;
+  activation = (home.lib.dag.topoSort home.home.activation).result;
+  steps = builtins.filter (
+    step:
+    builtins.elem step.name [
+      "versionedBackups"
+      "checkLinkTargets"
+      "linkGeneration"
+    ]
+  ) activation;
   files = pkgs.runCommand "home-manager-files" { } ''
     mkdir "$out"
     echo managed > "$out/config"
@@ -8,9 +16,7 @@ let
   activate = pkgs.writeShellScript "activate" ''
     set -euo pipefail
     ${home.lib.bash.initHomeManagerLib}
-    ${activation.versionedBackups.data}
-    ${activation.checkLinkTargets.data}
-    ${activation.linkGeneration.data}
+    ${pkgs.lib.concatMapStringsSep "\n" (step: step.data) steps}
   '';
 in
 pkgs.runCommand "backups" { nativeBuildInputs = [ pkgs.gettext ]; } ''

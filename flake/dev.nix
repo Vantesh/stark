@@ -8,18 +8,18 @@
   perSystem =
     { pkgs, ... }:
     let
-      root = ../..;
+      root = ../.;
       # Keep unrelated edits out of the lint and test cache keys.
       source = fileset: lib.fileset.toSource { inherit root fileset; };
       files = ext: lib.fileset.fileFilter (file: file.hasExt ext) root;
-      nixSource = source (lib.fileset.difference (files "nix") ../../.tack/default.nix);
+      nixSource = source (lib.fileset.difference (files "nix") ../.tack/default.nix);
       pythonSource = source (
         lib.fileset.unions [
           (files "py")
-          ../../install
-          ../../installer/host.json
-          ../../installer/state.json
-          ../../pyproject.toml
+          ../install
+          ../installer/host.json
+          ../installer/state.json
+          ../pyproject.toml
         ]
       );
       pythonTools = [
@@ -65,7 +65,7 @@
       };
       formatter = pkgs.nixfmt-tree;
 
-      checks = import ../../checks { inherit mkHost lib pkgs; } // {
+      checks = import ../checks { inherit mkHost lib pkgs; } // {
         gitleaks = pkgs.runCommand "gitleaks" { } ''
           ${lib.getExe pkgs.gitleaks} dir --redact --no-banner ${root}
           touch "$out"
