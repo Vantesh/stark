@@ -23,7 +23,6 @@
           "erasedups"
           "ignoreboth"
         ];
-        historySize = 500000;
         historyFile = "${config.xdg.stateHome}/bash/history";
         historyIgnore = [
           "exit"

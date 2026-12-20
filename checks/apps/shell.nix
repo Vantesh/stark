@@ -50,7 +50,9 @@ in
         source session
         mkdir -p "$ATUIN_CONFIG_DIR"
         localize ${config."atuin/config.toml".source} > "$ATUIN_CONFIG_DIR/config.toml"
-        ${pkgs.bashInteractive}/bin/bash -ic 'bind -X; bind -s' > bash-keys
+        ${pkgs.bashInteractive}/bin/bash -ic 'bind -X; bind -s; bind -p' > bash-keys
+        grep -Fx '"\e[A": history-search-backward' bash-keys
+        grep -Fx '"\e[B": history-search-forward' bash-keys
         grep -F '"\C-t" "tv_smart_autocomplete"' bash-keys
         # Ctrl-R expands to a Readline macro. Its first sequence must invoke search.
         awk -F'"' '
@@ -62,9 +64,13 @@ in
         fish --no-config -ic '
           set fish_complete_path $HOME/.config/fish/completions $HOME/.local/share/fish/generated_completions
           source ${config."fish/config.fish".source}
+          bind up
+          bind down
           bind ctrl-r
           bind ctrl-t
         ' > fish-keys
+        grep -Fx 'bind --preset up up-or-search' fish-keys
+        grep -Fx 'bind --preset down down-or-search' fish-keys
         grep -Fx 'bind ctrl-r _atuin_search' fish-keys
         grep -Fx 'bind ctrl-t tv_smart_autocomplete' fish-keys
         touch "$out"
