@@ -67,6 +67,10 @@ type = "fetch"
 url = "gh:fishingline/safe-rm"
 type = "fetch"
 
+[inputs.tooling.watt]
+url = "gh:NotAShelf/watt/v2.0.0-rc2"
+type = "fetch"
+
 # Update these together: the Milan driver patches both projects.
 [inputs.fingerprint.goodix]
 url = "gh:nikicat/goodix53x5-libfprint/5a05d2a88e8e588f79c05756cd959b653d97f200"

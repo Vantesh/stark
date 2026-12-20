@@ -23,7 +23,8 @@
     "preservation": "github:nix-community/preservation",
     "pyscn": "https://github.com/ludo-technologies/pyscn/releases/download/{tag}/pyscn-{version}-py3-none-manylinux_2_34_x86_64.whl",
     "safe-rm": "github:fishingline/safe-rm",
-    "sonora": "github:sonorahq/sonora/stable"
+    "sonora": "github:sonorahq/sonora/stable",
+    "watt": "github:NotAShelf/watt/v2.0.0-rc2"
   },
   "appleEmoji": {
     "type": "fixed",
@@ -261,6 +262,19 @@
     "rev": "ae0b5f80c6baa5c010ae02ed55fd4c638952f448",
     "narHash": "sha256-L1UvO9KG1MIkznoli/XjqzmhGR1q7jWBUgT809snOHA=",
     "lastModified": 1797633493,
+    "public": true
+  },
+  "watt": {
+    "type": "github",
+    "owner": "NotAShelf",
+    "repo": "watt",
+    "rev": "f1f6faf2545c65f9c7b17012c346ce83d3af5ee8",
+    "narHash": "sha256-7Sw5xgV7EDYgse0ZhibqHAA+wRXVn3Ms2nuTMPBm5zA=",
+    "lastModified": 1796901794,
+    "archive": {
+      "hash": "sha256-W7m8qVvF0J1XIRsH9CECsC/c4+EjZANGmrqrGaFzUqQ=",
+      "outHash": "sha256-NWFfzuW9M+9JcEEDir/FPuSxzB7xqfI1SsnNBrEFBdE="
+    },
     "public": true
   }
 }
