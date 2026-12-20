@@ -14,6 +14,13 @@
       source = fileset: lib.fileset.toSource { inherit root fileset; };
       files = ext: lib.fileset.fileFilter (file: file.hasExt ext) root;
       nixSource = source (lib.fileset.difference (files "nix") ../.tack/default.nix);
+      workflows = source (
+        lib.fileset.unions [
+          ../.github/workflows
+          ../.github/actions
+          ../.github/actionlint.yaml
+        ]
+      );
       pythonSource = source (
         lib.fileset.unions [
           (files "py")
@@ -42,7 +49,9 @@
           pythonTools
           ++ nixLinters
           ++ [
+            pkgs.actionlint
             pkgs.gitleaks
+            pkgs.lychee
             (pkgs.writeShellScriptBin "tack" ''
               if [[ ''${1-} == update && -z ''${GITHUB_TOKEN:-}''${GH_TOKEN:-} &&
                     ''${TACK_NO_TOKEN:-} != 1 && ''${TACK_NIX_CONF_TOKENS:-} != 1 ]]; then
@@ -81,6 +90,20 @@
           inherit (self'.packages) stark;
         }
         // {
+          actionlint = pkgs.runCommand "actionlint" { } ''
+            # Repository discovery enables validation of local action inputs.
+            mkdir .git
+            cp -r ${workflows}/.github .
+            ${lib.getExe pkgs.actionlint}
+            touch "$out"
+          '';
+          links = pkgs.runCommand "markdown-links" { nativeBuildInputs = [ pkgs.cacert ]; } ''
+            set -o pipefail
+            cd ${root}
+            find . -name '*.md' -type f |
+              ${lib.getExe pkgs.lychee} --offline --include-fragments=anchor-only --no-progress --files-from -
+            touch "$out"
+          '';
           gitleaks = pkgs.runCommand "gitleaks" { } ''
             ${lib.getExe pkgs.gitleaks} dir --redact --no-banner ${root}
             touch "$out"

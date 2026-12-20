@@ -6,6 +6,15 @@ Run `nix flake check -L` for Python tests, Nix checks and linting.
 For installer or storage changes, run the [KVM tests](../docs/maintenance.md#checks)
 separately. They catch failures that only show up after boot.
 
+The `Checks` job runs on pull requests and pushes to `main`.
+
+| Changes | Local equivalent |
+| --- | --- |
+| Guides, project Markdown or artwork | `nix build --no-link .#checks.x86_64-linux.links` |
+| Workflows, local actions or actionlint configuration | `nix build --no-link .#checks.x86_64-linux.actionlint` |
+| Both | Run both checks |
+| Anything else, including pins or agent instructions | `nix flake check -L` includes both |
+
 To check one file or feature in the development shell:
 
 ```sh
