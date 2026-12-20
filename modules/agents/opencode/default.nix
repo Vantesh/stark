@@ -13,6 +13,7 @@
       persist.directories = [
         "${config.xdg.configHome}/opencode"
         "${config.xdg.dataHome}/opencode"
+        "${config.xdg.dataHome}/opentunnel"
         "${config.xdg.stateHome}/opencode"
       ];
       home.sessionVariables.PONYTAIL_DEFAULT_MODE = "lite";
