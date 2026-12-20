@@ -9,6 +9,9 @@ from installer import seed
 
 NIX = ("nix", "--extra-experimental-features", "nix-command flakes")
 HOST = json.loads(Path(__file__).with_name("host.json").read_text())
+CHECKOUT = Path(HOST["checkout"])
+if CHECKOUT.is_absolute() or not CHECKOUT.parts or ".." in CHECKOUT.parts:
+    raise SystemExit("Expected a home-relative checkout in installer/host.json.")
 if any(not name.endswith(".nix") or "/" in name for name in HOST["files"]):
     raise SystemExit("Invalid host filenames in installer/host.json.")
 

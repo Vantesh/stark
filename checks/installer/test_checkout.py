@@ -116,7 +116,9 @@ def test_checkout_uses_main_plus_new_host_and_never_overwrites(
 
     def extract(args, **kwargs):
         shell = shlex.split(args[-1])
-        return popen(shell[-3:], env=os.environ | {"HOME": str(tmp_path)}, **kwargs)
+        return popen(
+            shell[shell.index("bash") :], env=os.environ | {"HOME": str(tmp_path)}, **kwargs
+        )
 
     with installer.checkout_archive(new) as (_, clone, added):
         assert added
@@ -130,3 +132,11 @@ def test_checkout_uses_main_plus_new_host_and_never_overwrites(
         with pytest.raises(subprocess.CalledProcessError):
             installer.deliver_checkout("/target", "alice", clone)
         assert (checkout / "keep").exists()
+        checkout.parent.rename(tmp_path / "saved")
+        outside = tmp_path / "elsewhere"
+        outside.mkdir()
+        checkout.parent.symlink_to(outside)
+        # The receiver may reject the path before the archive finishes streaming.
+        with pytest.raises((subprocess.CalledProcessError, BrokenPipeError)):
+            installer.deliver_checkout("/target", "alice", clone)
+        assert not (outside / "stark").exists()

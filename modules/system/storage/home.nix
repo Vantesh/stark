@@ -15,7 +15,7 @@ let
   # Temporary mounts must not hide the cache bind mount or the installed checkout.
   disjoint = xdgRoots ++ [
     "${prefix}.cache"
-    "${prefix}Projects/stark"
+    "${prefix}${(lib.importJSON ../../../installer/host.json).checkout}"
   ];
   overlaps = root: lib.count (other: lib.hasPrefix "${root}/" "${other}/") disjoint > 1;
   roots =

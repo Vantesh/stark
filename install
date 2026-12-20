@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import TypedDict
 
 from installer import seed, ui
-from installer.hosts import NIX, create_host, require_host, saved_hosts
+from installer.hosts import CHECKOUT, NIX, create_host, require_host, saved_hosts
 
 GIB = 1024**3
 ROOT = Path(__file__).resolve().parent
@@ -290,15 +290,19 @@ def deliver_checkout(target: Path, user: str, checkout: Path):
     script = """\
 set -eu
 cd "$HOME"
-mkdir -p Projects
-cd Projects
+while (( $# > 1 )); do
+    test ! -L "$1"
+    mkdir -p -- "$1"
+    cd -- "$1"
+    shift
+done
 stage=$(mktemp -d .stark.XXXXXX)
 trap 'rm -rf -- "$stage"' EXIT
 tar -xf - -C "$stage"
-mv -T --update=none-fail -- "$stage" stark
+mv -T --update=none-fail -- "$stage" "$1"
 """
     command = "PATH=/nix/var/nix/profiles/system/sw/bin " + shlex.join(
-        ["runuser", "-u", user, "--", "bash", "-c", script]
+        ["runuser", "-u", user, "--", "bash", "-c", script, "deliver", *CHECKOUT.parts]
     )
     args = ["sudo", "nixos-enter", "--silent", "--root", target, "-c", command]
     with subprocess.Popen(args, stdin=subprocess.PIPE, stderr=subprocess.DEVNULL) as extract:
@@ -347,7 +351,7 @@ def install(host: str, disk: Path, identity: Disk):
         ui.note("Verify installed persistence manifest")
         seed_system(TARGET, plan, source, user)
         ui.heading(f"Installation complete  {ui.elapsed()}")
-        ui.fields(Host=host, Login=user, Checkout="~/Projects/stark")
+        ui.fields(Host=host, Login=user, Checkout=f"~/{CHECKOUT}")
         if generated:
             print(f"{host_dir}/ is staged in the installed checkout. Commit it when ready.")
         print("Remove the USB when restarting. Reboot when ready: sudo reboot")

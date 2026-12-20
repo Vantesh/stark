@@ -31,12 +31,13 @@
   flake.modules.homeManager.stark =
     {
       config,
+      lib,
       pkgs,
       ...
     }:
     {
       imports = [ ./television.nix ];
-      home.sessionVariables.NH_OS_FLAKE = "${config.home.homeDirectory}/Projects/stark";
+      home.sessionVariables.NH_OS_FLAKE = "${config.home.homeDirectory}/${(lib.importJSON ../../../installer/host.json).checkout}";
       persist.directories = [ "${config.xdg.stateHome}/tack" ];
       home.packages = [
         pkgs.tack

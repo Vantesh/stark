@@ -9,6 +9,8 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import IO
 
+from installer.hosts import CHECKOUT
+
 started = time.monotonic()
 verbose = False
 current = "Startup"
@@ -36,7 +38,7 @@ HINTS = {
     "Encrypt and mount": "Check the passphrase confirmation and drive availability.",
     "Build and install on the SSD": "Check the network, target free space and EFI boot setup.",
     "Accounts and persistence": "Check the account names and password prompts.",
-    "Deliver checkout": "Check available space and whether ~/Projects/stark already exists.",
+    "Deliver checkout": f"Check available space and whether ~/{CHECKOUT} already exists.",
 }
 
 
