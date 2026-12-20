@@ -36,7 +36,7 @@ cd stark
   <tbody>
     <tr>
       <td>New desktop</td>
-      <td><code>./install --new</code></td>
+      <td><code>./install --generate HOSTNAME</code>, review the host, then run <code>./install --host HOSTNAME</code></td>
     </tr>
     <tr>
       <td><a href="hosts.md#saved-hosts">Saved host</a></td>

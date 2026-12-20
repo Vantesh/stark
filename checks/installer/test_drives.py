@@ -19,20 +19,26 @@ def test_busy_drive_is_ineligible(installer, probe_output, child, mount):
 
 
 @pytest.mark.parametrize(
-    "usage,signatures",
-    [
-        (disk_usage(disk_fs="LVM2_member"), []),
-        (disk_usage(part_fs="zfs_member"), []),
-        (disk_usage(), [{"type": "LVM2_member"}]),
-        (disk_usage(), [{"type": "zfs_member"}]),
-    ],
+    "usage", [disk_usage(disk_fs="LVM2_member"), disk_usage(part_fs="zfs_member")]
 )
-def test_shared_storage_is_ineligible(installer, probe_output, usage, signatures):
+def test_shared_storage_is_ineligible(installer, probe_output, usage):
     installer.block_devices = lambda *_: [{"type": "disk", "size": 1}]
-    probe_output.side_effect = [usage, json.dumps({"signatures": signatures})]
+    probe_output.side_effect = [usage, '{"signatures": []}']
     with pytest.raises(ValueError, match="LVM or ZFS member"):
         installer.check_target(Path("/dev/mock"))
-    assert {"/dev/mock", "/dev/mock1"} <= set(probe_output.call_args.args)
+
+
+@pytest.mark.parametrize("path", ["/dev/mock", "/dev/mock1"])
+@pytest.mark.parametrize("signature", ["LVM2_member", "zfs_member"])
+def test_signature_hidden_from_lsblk_blocks_install(installer, probe_output, path, signature):
+    def probe(*args):
+        if "lsblk" in args:
+            return disk_usage()
+        return json.dumps({"signatures": [{"type": signature}] if path in args else []})
+
+    probe_output.side_effect = probe
+    with pytest.raises(ValueError, match="LVM or ZFS member"):
+        installer.check_disk_usage(Path("/dev/mock"))
 
 
 def test_signature_probe_fails_closed(installer, probe_output):

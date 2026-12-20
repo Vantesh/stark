@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Install Stark from a NixOS live system."""
+"""Generate a host or install Stark from a NixOS live system."""
 
 import argparse
 import json
@@ -15,13 +15,10 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from installer import seed, ui
+from installer.hosts import NIX, create_host, require_host, saved_hosts
 
-NIX = ("nix", "--extra-experimental-features", "nix-command flakes")
 GIB = 1024**3
 ROOT = Path(__file__).resolve().parent
-HOST = json.loads((ROOT / "installer/host.json").read_text())
-if any(not name.endswith(".nix") or "/" in name for name in HOST["files"]):
-    sys.exit("Invalid host filenames in installer/host.json.")
 DISK_IDS = Path("/dev/disk/by-id")
 TARGET = Path("/run/stark-install")
 
@@ -32,6 +29,9 @@ run = ui.run
 def check_install_prerequisites():
     if platform.machine() != "x86_64":
         raise ValueError("This installer requires an x86-64 machine.")
+    release = platform.freedesktop_os_release()
+    if release["ID"] != "nixos" or release.get("VARIANT_ID") != "installer":
+        raise ValueError("Boot the NixOS installer image before installing.")
     if not Path("/sys/firmware/efi").is_dir():
         raise ValueError("Boot the NixOS live system in UEFI mode.")
 
@@ -46,26 +46,6 @@ def check_fresh_names():
         raise ValueError("LVM volume group pool or /dev/pool already exists.")
 
 
-def valid_host(directory):
-    return (
-        re.fullmatch(HOST["hostname"], directory.name) is not None
-        and not directory.is_symlink()
-        and directory.is_dir()
-        and all(
-            not (directory / name).is_symlink() and (directory / name).is_file()
-            for name in HOST["files"]
-        )
-    )
-
-
-def require_host(directory, location):
-    if not valid_host(directory):
-        raise ValueError(
-            f"Invalid host hosts/{directory.name} {location}. "
-            f"Expected regular files: {', '.join(HOST['files'])}."
-        )
-
-
 def ram_gib():
     ram = re.search(
         r"^MemTotal:\s+([1-9][0-9]*) kB$", Path("/proc/meminfo").read_text(), re.MULTILINE
@@ -73,55 +53,6 @@ def ram_gib():
     if not ram:
         raise ValueError("Cannot determine target RAM.")
     return (int(ram[1]) + 1024**2 - 1) // 1024**2
-
-
-def state_version():
-    release = seed.output(
-        *NIX,
-        "eval",
-        "--raw",
-        "--impure",
-        "--expr",
-        'let main = builtins.fetchGit { url = ./.; ref = "main"; }; '
-        'in (import (main + "/.tack") {}).nixpkgs.lib.trivial.release',
-    )
-    if not re.fullmatch(r"\d{2}\.\d{2}", release):
-        raise ValueError("Expected a YY.MM NixOS release on main.")
-    return release
-
-
-def create_host(host):
-    if not re.fullmatch(HOST["hostname"], host):
-        raise ValueError("Invalid hostname.")
-    directory = Path("hosts") / host
-    if os.path.lexists(directory):
-        require_host(directory, "in the live checkout")
-        raise ValueError(f"Host already exists: {host}")
-    if seed.output("git", "ls-tree", "refs/heads/main", "--", directory):
-        raise ValueError(f"Host already exists on main: {host}")
-    user = seed.login_name(input("Login name: "))
-    hardware = seed.output("nixos-generate-config", "--show-hardware-config", "--no-filesystems")
-    release = state_version()
-    directory.mkdir(parents=True)  # Reserve the name; never overwrite an existing host.
-    try:
-        (directory / "hardware.nix").write_text(hardware + "\n")
-        (directory / "default.nix").write_text(
-            f"""{{ profiles, ... }}:
-{{
-  imports = [ profiles.desktop ];
-  stark.user = "{user}";
-  system.stateVersion = "{release}";
-}}
-"""
-        )
-        run("git", "add", "-N", "--", directory)
-    except BaseException:
-        for name in HOST["files"]:
-            (directory / name).unlink(missing_ok=True)
-        directory.rmdir()
-        raise
-    ui.done(f"Saved {directory}")
-    return host
 
 
 def block_devices(columns, *devices):
@@ -221,8 +152,6 @@ def prepare_tools(plan, source, nix_config, build_link):
         nix_config,
         "nix",
         "build",
-        "--log-format",
-        "internal-json",
         "--out-link",
         build_link,
         plan["prepare"],
@@ -249,8 +178,8 @@ def confirm_target(host, disk, identity, plan, source, nix_config, build_link):
     labels = plan["labels"].values()
     check_fresh_names()
     recheck_target(disk, identity, minimum, labels)
-    with ui.stage("Prepare Disko tools"):
-        prepare_tools(plan, source, nix_config, build_link)
+    ui.heading("Prepare Disko tools")
+    prepare_tools(plan, source, nix_config, build_link)
     ui.heading("Fresh installation")
     ui.fields(
         Host=host,
@@ -262,8 +191,7 @@ def confirm_target(host, disk, identity, plan, source, nix_config, build_link):
         Swap=f"{swap} GiB encrypted",
         Btrfs="remaining space",
     )
-    print(ui.style("  Pending: encryption, system build, accounts, checkout"))
-    print(ui.style("This will erase the entire disk.", "1;33"))
+    print("This will erase the entire disk.")
     if input(f"Type ERASE to erase {disk}: ") != "ERASE":
         raise ValueError("Installation cancelled.")
     ui.note("Recheck drive identity, signatures and conflicting labels")
@@ -359,8 +287,8 @@ def install(host, disk, identity):
         checkout_archive(host_dir) as (source, checkout, generated),
         tempfile.TemporaryDirectory() as temp,
     ):
-        with ui.stage("Evaluate host configuration"):
-            plan = evaluate(source, host, disk)
+        ui.heading("Evaluate host configuration")
+        plan = evaluate(source, host, disk)
         user = seed.login_name(plan["user"])
         nix_config = "\n".join(
             [
@@ -371,13 +299,13 @@ def install(host, disk, identity):
         )
         confirm_target(host, disk, identity, plan, source, nix_config, Path(temp) / "result")
         prepare_storage(identity, plan)
-        with ui.stage("Build and install on the SSD"):
-            install_system(TARGET, plan, nix_config)
-        with ui.stage("Accounts and persistence", animate=False):
-            ui.note("Verify installed persistence manifest")
-            seed_system(TARGET, plan, source, user)
-        with ui.stage("Deliver checkout"):
-            deliver_checkout(TARGET, user, checkout)
+        ui.heading("Build and install on the SSD")
+        install_system(TARGET, plan, nix_config)
+        ui.heading("Accounts and persistence")
+        ui.note("Verify installed persistence manifest")
+        seed_system(TARGET, plan, source, user)
+        ui.heading("Deliver checkout")
+        deliver_checkout(TARGET, user, checkout)
         ui.heading(f"Installation complete  {ui.elapsed()}")
         ui.fields(Host=host, Login=user, Checkout="~/Projects/stark")
         if generated:
@@ -417,7 +345,7 @@ def prepare_storage(identity, plan):
         run("sudo", plan["script"], "--yes-wipe-all-disks")
         ui.note("Verify mounts, encrypted pool and active swap")
         verify_mounts(TARGET, identity, plan["labels"])
-        ui.done("Storage ready, swap active")
+        ui.note("Storage ready, swap active")
     except (Exception, KeyboardInterrupt):
         # rmdir only succeeds if Disko left an empty, unmounted directory.
         subprocess.run(["sudo", "rmdir", TARGET], check=False, stderr=subprocess.DEVNULL)
@@ -439,8 +367,6 @@ def install_system(target, plan, nix_config):
         *env,
         "nix",
         "copy",
-        "--log-format",
-        "internal-json",
         "--from",
         "auto",
         "--no-check-sigs",
@@ -455,8 +381,6 @@ def install_system(target, plan, nix_config):
         run(
             *env,
             "nixos-install",
-            "--log-format",
-            "internal-json",
             "--root",
             target,
             "--file",
@@ -486,12 +410,6 @@ def seed_system(target, plan, source, user):
     )
 
 
-def saved_hosts():
-    if Path("hosts").is_symlink():
-        raise ValueError("Cannot install: hosts is a symlink in the live checkout.")
-    return sorted(path.name for path in Path("hosts").glob("*") if valid_host(path))
-
-
 def parse_args():
     hosts = saved_hosts()
     parser = argparse.ArgumentParser(
@@ -499,29 +417,27 @@ def parse_args():
         epilog=f"Saved hosts: {', '.join(hosts) or 'none'}.",
         allow_abbrev=False,
     )
-    parser.add_argument("--host", help="hostname to install")
+    action = parser.add_mutually_exclusive_group(required=True)
+    action.add_argument("--generate", metavar="NAME", help="create a desktop host and exit")
+    action.add_argument("--host", metavar="NAME", help="install a saved host (erases a drive)")
     parser.add_argument("--verbose", action="store_true", help="show diagnostic events and timing")
-    parser.add_argument("--new", action="store_true", help="generate a new host before installing")
     args = parser.parse_args()
-    if args.new or args.host in hosts:
-        return args
-    if args.host is None:
-        parser.error("Specify --host NAME to install a saved host or --new to create one.")
-    if re.fullmatch(HOST["hostname"], args.host):
-        directory = Path("hosts") / args.host
-        if os.path.lexists(directory):
-            require_host(directory, "in the live checkout")
-    parser.error(f"Unknown saved host: {args.host!r}. Use --new to create it.")
+    if args.host is not None and args.host not in hosts:
+        parser.error(
+            f"Unknown or incomplete host: {args.host!r}. Use --generate NAME for a new host."
+        )
+    return args
 
 
 def main():
     os.chdir(ROOT)
     args = parse_args()
     ui.verbose = args.verbose
-    ui.heading("Stark  /  Install")
-    host = args.host if args.host is not None else input("New hostname: ")
-    if args.host:
-        ui.fields(Host=host)
+    if args.generate is not None:
+        ui.heading("Generate host")
+        directory = create_host(args.generate)
+        print(f"Review {directory}/ before running ./install --host {args.generate}.")
+        return
     ui.heading("Prerequisites")
     check_install_prerequisites()
     diff = ["git", "diff", "--quiet", "refs/heads/main", "--", "install", "installer"]
@@ -531,13 +447,9 @@ def main():
         )
     if subprocess.run(["sudo", "-v"], check=False).returncode:
         raise ValueError("sudo authentication failed. Check your password and sudo access.")
-    ui.done("UEFI, configuration and sudo")
-    if args.new:
-        ui.heading("New host")
-        host = create_host(host)
     ui.heading("Select drive")
     disk, identity = choose_disk()
-    install(host, disk, identity)
+    install(args.host, disk, identity)
 
 
 def cli():

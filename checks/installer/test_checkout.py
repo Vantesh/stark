@@ -6,6 +6,8 @@ from pathlib import Path
 
 import pytest
 
+from installer.hosts import valid_host
+
 
 def write_host(host):
     host.mkdir(parents=True)
@@ -13,16 +15,16 @@ def write_host(host):
         (host / name).write_text("{}\n")
 
 
-def test_host_discovery_requires_a_complete_local_host(installer, tmp_path):
+def test_host_discovery_requires_a_complete_local_host(tmp_path):
     host = tmp_path / "atlas"
     write_host(host)
-    assert installer.valid_host(host)
+    assert valid_host(host)
     (tmp_path / "link").symlink_to(host)
-    assert not installer.valid_host(tmp_path / "link")
+    assert not valid_host(tmp_path / "link")
     (host / "hardware.nix").unlink()
-    assert not installer.valid_host(host)
+    assert not valid_host(host)
     (host / "hardware.nix").symlink_to("default.nix")
-    assert not installer.valid_host(host)
+    assert not valid_host(host)
 
 
 @pytest.fixture
@@ -71,7 +73,32 @@ def test_checkout_accepts_unrelated_and_ignored_changes(installer, saved_host):
     Path(".gitignore").write_text("*.ignored\n*.tmp\n")
     with installer.checkout_archive(saved_host) as (_, clone, added):
         assert not added
-        assert installer.valid_host(clone / saved_host)
+        assert valid_host(clone / saved_host)
+
+
+def test_generate_host_stops_before_installation(installer, saved_host, monkeypatch):
+    monkeypatch.setattr(installer, "ROOT", Path.cwd())
+    monkeypatch.setattr("sys.argv", ["install", "--generate", "atlas"])
+    monkeypatch.setattr("builtins.input", lambda _: "alice")
+    monkeypatch.setattr(
+        installer, "check_install_prerequisites", lambda: pytest.fail("Started installation")
+    )
+    output = installer.seed.output
+
+    def generate(*args):
+        if args[0] == "nixos-generate-config":
+            return "{ boot.initrd.availableKernelModules = [ ]; }"
+        if args[0] == "nix":
+            return "26.11"
+        return output(*args)
+
+    monkeypatch.setattr(installer.seed, "output", generate)
+    installer.main()
+    assert output("git", "ls-files", "hosts/atlas").splitlines() == [
+        "hosts/atlas/default.nix",
+        "hosts/atlas/hardware.nix",
+    ]
+    assert 'stark.user = "alice";' in Path("hosts/atlas/default.nix").read_text()
 
 
 def test_checkout_uses_main_plus_new_host_and_never_overwrites(
@@ -97,7 +124,7 @@ def test_checkout_uses_main_plus_new_host_and_never_overwrites(
         installer.deliver_checkout("/target", "alice", clone)
         checkout = tmp_path / "Projects/stark"
         assert (checkout / saved_host / "default.nix").read_text() == "{}\n"
-        assert installer.valid_host(checkout / new)
+        assert valid_host(checkout / new)
         assert not (checkout / "private").exists()
         (checkout / "keep").touch()
         with pytest.raises(subprocess.CalledProcessError):

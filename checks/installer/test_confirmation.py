@@ -1,3 +1,4 @@
+from contextlib import nullcontext
 from unittest.mock import Mock
 
 import pytest
@@ -7,6 +8,13 @@ from checks.installer.fixtures import SCRIPT, disk_usage
 SIGNATURES = '{"signatures": []}'
 PARTITIONS = '{"blockdevices": []}'
 CONFLICT = '{"blockdevices": [{"path": "/dev/b2", "partlabel": "atlas-luks", "pkname": "/dev/b"}]}'
+
+
+def test_install_refuses_an_installed_system(installer, monkeypatch):
+    monkeypatch.setattr(installer.platform, "machine", lambda: "x86_64")
+    monkeypatch.setattr(installer.platform, "freedesktop_os_release", lambda: {"ID": "nixos"})
+    with pytest.raises(ValueError, match="NixOS installer"):
+        installer.check_install_prerequisites()
 
 
 @pytest.fixture
@@ -21,8 +29,11 @@ def confirm(installer, tmp_path, monkeypatch, probe_output):
         "serial": "SN123",
     }
     plan = {
+        "user": "alice",
+        "substituters": [],
+        "keys": [],
         "target": str(disk),
-        "script": SCRIPT,
+        "script": str(SCRIPT),
         "manifest": '{"/var/lib/nixos": "0755"}',
         "prepare": "disko.drv^out",
         "derivation": "system.drv",
@@ -31,15 +42,20 @@ def confirm(installer, tmp_path, monkeypatch, probe_output):
     }
     installer.block_devices = Mock(return_value=[identity.copy()])
     probe_output.side_effect = [disk_usage(), SIGNATURES, PARTITIONS] * 2
-    installer.run = Mock()
+
+    def run(*args):
+        assert str(SCRIPT) not in args and "--yes-wipe-all-disks" not in args
+
+    installer.run = run
     installer.check_fresh_names = lambda: None
     installer.check_install_prerequisites = lambda: None
     monkeypatch.setattr("builtins.input", lambda _: pytest.fail("Asked to erase an unsafe drive"))
 
+    installer.checkout_archive = lambda _: nullcontext((tmp_path, tmp_path, False))
+
     def confirm(**changes):
-        installer.confirm_target(
-            "atlas", disk, identity, plan | changes, tmp_path, "", tmp_path / "out"
-        )
+        installer.evaluate = lambda *_: plan | changes
+        installer.install("atlas", disk, identity)
 
     return confirm
 
@@ -79,8 +95,6 @@ def test_lowercase_erase_cancels_at_minimum_size(installer, confirm, tmp_path, m
     summary = capsys.readouterr().out
     for value in (str(tmp_path / "disk"), "Example SSD", "SN123", "84.0 GiB"):
         assert value in summary
-    args = [arg for call in installer.run.call_args_list for arg in call.args]
-    assert [arg for arg in args if "system.drv" in str(arg)] == ["system.drv"]
 
 
 @pytest.mark.parametrize(

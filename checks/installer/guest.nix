@@ -5,6 +5,8 @@
     {
       imports = [ (pins.nixpkgs.outPath + "/nixos/modules/testing/test-instrumentation.nix") ];
       boot = {
+        # Resume from the configured swap device across separate QEMU processes.
+        kernelParams = [ "efi=noruntime" ];
         consoleLogLevel = lib.mkForce 7;
         loader.timeout = 0;
         initrd = {

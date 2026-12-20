@@ -63,6 +63,7 @@ pkgs.testers.runNixOSTest {
     first = guest;
     second = guest;
     live = {
+      system.nixos.variant_id = "installer";
       virtualisation = {
         diskImage = null;
         useEFIBoot = true;
@@ -133,14 +134,10 @@ pkgs.testers.runNixOSTest {
     target = "/dev/disk/by-id/virtio-target"
     keep = "/dev/disk/by-id/virtio-keep"
 
-    def start(new=False):
-        command = "./install --new --host atlas" if new else "./install --host atlas"
-        p = pexpect.spawn(command, encoding="utf8", timeout=480)
+    def start():
+        p = pexpect.spawn("./install --host atlas", encoding="utf8", timeout=480)
         p.setwinsize(50, 240)
         p.logfile_read = sys.stdout
-        if new:
-            p.expect("Login name:")
-            p.sendline("alice")
         p.expect(r"(\d+)\. " + target + " ")
         number = p.match[1]
         p.expect("Choose the drive")
@@ -166,7 +163,10 @@ pkgs.testers.runNixOSTest {
         assert not Path(target + "-part1").exists()
 
     live_used = shutil.disk_usage("/nix/store").used
-    refused(start(new=True), "", "Installation cancelled")
+    before = snapshot()
+    subprocess.run(["./install", "--generate", "atlas"], input=b"alice\n", check=True)
+    assert snapshot() == before
+    refused(start(), "", "Installation cancelled")
     p = start()
     subprocess.run(["vgcreate", "pool", keep], check=True)
     subprocess.run(["lvcreate", "-an", "-Zn", "-L8M", "-n", "root", "pool"], check=True)
