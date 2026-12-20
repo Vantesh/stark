@@ -37,12 +37,12 @@
     "type": "github",
     "owner": "upstash",
     "repo": "context7",
-    "rev": "927e4d467e5872c940a6425d4a061998942f517d",
-    "narHash": "sha256-BK7TXTmXNsNr0G6jYk2r4E+zXLdFzAMImcn5A7C9+O8=",
-    "lastModified": 1797518689,
+    "rev": "c06841ef69327d3007203e249266ce7597d96f79",
+    "narHash": "sha256-cn+FIVuD1yg/xPCouG61AFuKzcKVUrj9KEC9/XmdA0A=",
+    "lastModified": 1797600361,
     "archive": {
-      "hash": "sha256-67RvfmnkNMK36cPk+2esJCRZPrPGc2MhJl8ndFoUVEg=",
-      "outHash": "sha256-MgbN+rD/03GiF24xcPLjLddaVhawLt4LTXQRQ9ZnHZk="
+      "hash": "sha256-SPMqPeSfBchofjmfOTZinK+R9PxA8HVLqtIqWyUzVQc=",
+      "outHash": "sha256-hm8l4d4U13DLr2/qP4b8dIz3kf9NpAa2deGqJPOfI7A="
     },
     "public": true
   },
@@ -100,9 +100,9 @@
     "type": "github",
     "owner": "nix-community",
     "repo": "home-manager",
-    "rev": "e101d9a9c6366e12006d2e540d8491b6396fe568",
-    "narHash": "sha256-thQ5ByiHf5zinfMJowaRq2KdJ9BIi/bqYUQ6l2/ZwkY=",
-    "lastModified": 1797414674,
+    "rev": "6249d08823f93dc35cb6fdfaeab58acce9de216a",
+    "narHash": "sha256-c9rrvbLgGgexQwot/5DPVymKy+qTZk0YuGo+g38OV9I=",
+    "lastModified": 1797631142,
     "public": true
   },
   "lanzaboote": {
@@ -148,22 +148,22 @@
     "type": "github",
     "owner": "mattpocock",
     "repo": "skills",
-    "rev": "61703f8f71d668e40369940cc95e0d758d02e67b",
-    "narHash": "sha256-DyMKTrOgl2y2Zzw8jMeSJmXpaeDROrUUjrPlN+H3fsM=",
-    "lastModified": 1797499423,
+    "rev": "349eb107553f051004ac8fb48323ba4e0e804193",
+    "narHash": "sha256-AdSZJFKVA7LC1TxjZKWIi0aZ9W40ix2ASPqNGZmC5XM=",
+    "lastModified": 1797602469,
     "archive": {
-      "hash": "sha256-iFABozZHd6WFQrNGsje7bqmDkA35oxZ7DYnMul1xhh0=",
-      "outHash": "sha256-VBznlLyaA2VUGI+8/QlrZaC3J+DNLgKhyRw1onlaySY="
+      "hash": "sha256-vw/c+Z+MyIXShca9LSnpYXbc3w1GgIXVVjLScIUdbs4=",
+      "outHash": "sha256-8nHR9JXqVu7HgmpBVynkzVvI+g3PT4+aRaEghjk5enQ="
     },
     "public": true
   },
   "mise": {
     "type": "fixed",
-    "url": "https://github.com/jdx/mise/releases/download/v2026.12.10/mise-v2026.12.10-linux-x64-musl.tar.gz",
-    "sha256": "sha256-APLKFi2jw3rKOkedIyUfPolxAgCCe6Ij10NAXQQmqT8=",
+    "url": "https://github.com/jdx/mise/releases/download/v2026.12.12/mise-v2026.12.12-linux-x64-musl.tar.gz",
+    "sha256": "sha256-xao0GU4McfC21AX3oVgt+sFAJqUyial3V+EOZwV3QRo=",
     "unpack": "file",
-    "tag": "v2026.12.10",
-    "version": "2026.12.10"
+    "tag": "v2026.12.12",
+    "version": "2026.12.12"
   },
   "modern-glass": {
     "type": "github",
@@ -198,10 +198,10 @@
   },
   "nixpkgs": {
     "type": "tarball",
-    "url": "https://releases.nixos.org/nixos/unstable/nixos-27.05pre1143173.0e38b80e8995/nixexprs.tar.zst?lastModified=1797333387&rev=0e38b80e89954d74990f056730ca713b6d95cdd6",
-    "rev": "0e38b80e89954d74990f056730ca713b6d95cdd6",
-    "narHash": "sha256-Tc0WyYoS6/KxHqm+f/ooxVXN+gkCKskTbI52wMeiFdI=",
-    "lastModified": 1797333387
+    "url": "https://releases.nixos.org/nixos/unstable/nixos-27.05pre1143916.23bf3288d87f/nixexprs.tar.zst?lastModified=1797460341&rev=23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+    "rev": "23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+    "narHash": "sha256-vaHcLEvJYSWZxA8JACbMyoInlrige/XJbC8mJBsitds=",
+    "lastModified": 1797460341
   },
   "noctaliaTemplates": {
     "type": "github",
@@ -258,9 +258,9 @@
     "type": "github",
     "owner": "sonorahq",
     "repo": "sonora",
-    "rev": "3355db2e479ef97b2944370e184a224e5cb02fd8",
-    "narHash": "sha256-6/zLWkUb8BxeLqnXo9X8IK67yKnXBFnDLkqSlmPGLY8=",
-    "lastModified": 1797352643,
+    "rev": "ae0b5f80c6baa5c010ae02ed55fd4c638952f448",
+    "narHash": "sha256-L1UvO9KG1MIkznoli/XjqzmhGR1q7jWBUgT809snOHA=",
+    "lastModified": 1797633493,
     "public": true
   }
 }
