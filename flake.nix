@@ -22,6 +22,7 @@
           pins.flake-parts.flakeModules.modules
           pins.flake-parts.flakeModules.touchup
           ./flake/hosts.nix
+          ./flake/exports.nix
           ./flake/dev.nix
           ./profiles
         ];

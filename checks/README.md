@@ -13,6 +13,7 @@ in `stark inspect root` belongs in [stark/test_storage.py](stark/test_storage.py
 | [stark/](stark/) | CLI packaging, completions, updates, storage inspection and generation management. |
 | [agents/](agents/) | Generated instructions, launcher isolation and optional history integration. |
 | [apps/](apps/) | Shell shortcuts, desktop launchers, themes, generated settings and disabled apps. |
+| [exports.nix](exports.nix) | Public modules in standalone Home Manager and NixOS configurations |
 | [home/](home/) | Home Manager backups and persistence declarations. |
 | [system/](system/) | Nix maintenance timers. |
 
