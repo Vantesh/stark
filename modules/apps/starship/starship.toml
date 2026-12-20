@@ -1,22 +1,19 @@
 add_newline  = false
 format       = '$username$hostname$directory$git_branch$git_state$git_status$git_commit$line_break$status$character'
-right_format = '$time$cmd_duration'
+right_format = '$cmd_duration'
 
 [character]
   error_symbol              = '[➜](bold red)'
   success_symbol            = '[➜](bold green)'
   vimcmd_replace_one_symbol = '[❮](bold magenta)'
   vimcmd_replace_symbol     = '[❮](bold magenta)'
-  vimcmd_symbol             = '[❮](bold green)'
-  vimcmd_visual_symbol      = '[❮](bold yellow)'
 
 [cmd_duration]
   format   = '[󰔟 $duration](bold yellow)'
   min_time = 5000
 
 [directory]
-  read_only         = ' 󰌾'
-  truncation_length = 3
+  read_only = ' 󰌾'
 
 [git_branch]
   symbol = ' '
@@ -27,17 +24,11 @@ right_format = '$time$cmd_duration'
   behind    = '⇣${count} '
   deleted   = '[-${count}](red) '
   diverged  = '⇕⇡${ahead_count}⇣${behind_count}'
-  format    = '([\[$all_status$ahead_behind\]]($style) )'
   modified  = '!${count} '
   renamed   = '→${count} '
   staged    = '+${count} '
   stashed   = '[ $count](cyan) '
-  style     = 'red bold'
   untracked = '?${count} '
-
-[hostname]
-  disabled = false
-  format   = '[$ssh_symbol$hostname]($style) in '
 
 [status]
   disabled = false
@@ -45,5 +36,4 @@ right_format = '$time$cmd_duration'
   symbol   = ''
 
 [username]
-  format      = '[$user]($style) in '
   show_always = true

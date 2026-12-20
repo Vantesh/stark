@@ -26,10 +26,6 @@
           commandline -f clear-screen
       end
 
-      function prompt_newline --on-event fish_postexec
-          printf "\n"
-      end
-
       set -gx LESS_TERMCAP_mb \e'[1;34m'
       set -gx LESS_TERMCAP_md $LESS_TERMCAP_mb
       set -gx LESS_TERMCAP_so \e'[1;33m'
