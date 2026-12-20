@@ -78,7 +78,7 @@
             polkit_agent = true;
             clipboard_history_max_entries = 300;
             screen_time_enabled = true;
-            screenshot.directory = "~/Pictures/Screenshots";
+            screenshot.directory = "${config.xdg.userDirs.pictures}/Screenshots";
             window_switcher.mru = true;
             greeter_sync.auto_sync = osConfig.services.displayManager.noctalia-greeter.enable;
           };

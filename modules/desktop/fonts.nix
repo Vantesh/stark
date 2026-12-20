@@ -36,7 +36,15 @@ in
     };
 
   flake.modules.homeManager.desktop =
-    { pkgs, ... }:
+    {
+      config,
+      lib,
+      pkgs,
+      ...
+    }:
+    let
+      inherit (config.fonts.fontconfig.defaultFonts) sansSerif;
+    in
     {
       fonts.fontconfig.enable = true;
       home.packages = [
@@ -49,8 +57,8 @@ in
         emoji = [ emojiFamily ];
       };
 
-      gtk.font = {
-        name = "Inter";
+      gtk.font = lib.mkIf (sansSerif != [ ]) {
+        name = builtins.head sansSerif;
         size = 11;
       };
     };

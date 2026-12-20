@@ -19,6 +19,9 @@
 
   flake.modules.homeManager.sonora =
     { config, ... }:
+    let
+      inherit (config.fonts.fontconfig.defaultFonts) sansSerif;
+    in
     {
       imports = [ pins.sonora.homeManagerModules.default ];
       # The activation hook merges declared settings into the user's TOML.
@@ -29,7 +32,7 @@
       programs.sonora = {
         enable = true;
         settings = {
-          general.font = "Inter";
+          general.font = lib.mkIf (sansSerif != [ ]) (builtins.head sansSerif);
           appearance = {
             theme = "noctalia";
             adaptive_theme = false;

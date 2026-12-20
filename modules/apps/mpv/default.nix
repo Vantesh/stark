@@ -11,7 +11,11 @@ in
     }:
     {
       persist.directories = [ "${config.xdg.stateHome}/mpv/watch_later" ];
-      programs.mpv.enable = true;
+      programs.mpv = {
+        enable = true;
+        config.screenshot-directory = "${config.xdg.userDirs.pictures}/mpv-screenshots";
+        includes = [ "${./mpv.conf}" ];
+      };
       xdg.mimeApps.defaultApplications = lib.genAttrs [
         "audio/aac"
         "audio/flac"
@@ -36,7 +40,6 @@ in
       ];
 
       xdg.configFile = {
-        "mpv/mpv.conf".source = ./mpv.conf;
         "mpv/input.conf".source = ./input.conf;
         "mpv/script-opts/modernz.conf".text = ''
           keeponpause=bottombar

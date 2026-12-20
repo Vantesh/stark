@@ -35,7 +35,7 @@ in
     ../modules/desktop/noctalia/plugins.nix
     ../modules/desktop/noctalia/shell.nix
     ../modules/desktop/noctalia/theme.nix
-    ../modules/desktop/qtengine
+    ../modules/desktop/qtengine.nix
   ];
 
   flake.modules.nixos.desktop = import ./apps.nix homeManager "desktop" (builtins.attrNames apps);

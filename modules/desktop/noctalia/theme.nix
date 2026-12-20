@@ -10,6 +10,7 @@
       noctalia = osConfig.programs.noctalia.package;
       # Paths Noctalia writes at runtime. Home Manager must never own them.
       inherit (config.xdg) cacheHome configHome dataHome;
+      inherit (config.fonts.fontconfig.defaultFonts) sansSerif;
       localTemplates = config.programs.noctalia.settings.theme.templates.user;
       localOutput =
         template:
@@ -47,7 +48,7 @@
         '';
 
         programs.noctalia.settings = {
-          shell.font_family = "Inter";
+          shell.font_family = lib.mkIf (sansSerif != [ ]) (builtins.head sansSerif);
           theme = {
             source = "wallpaper";
             terminal_colors = "standard";
@@ -72,7 +73,7 @@
 
           wallpaper = {
             transition = [ "wipe" ];
-            directory = "~/Pictures/Wallpapers";
+            directory = "${config.xdg.userDirs.pictures}/Wallpapers";
             fill_mode = "fit";
             automation = {
               enabled = true;
