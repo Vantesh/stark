@@ -1,9 +1,5 @@
 {
   "$schema": "https://opencode.ai/v2/cli.json",
-  "theme": {
-    "name": "matugen",
-    "mode": "system"
-  },
   "animations": true,
   "session": {
     "sidebar": "auto",
