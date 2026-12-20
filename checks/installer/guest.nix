@@ -1,9 +1,20 @@
 { pins, ... }:
 {
   flake.modules.nixos.desktop =
-    { lib, pkgs, ... }:
+    {
+      config,
+      lib,
+      pkgs,
+      ...
+    }:
     {
       imports = [ (pins.nixpkgs.outPath + "/nixos/modules/testing/test-instrumentation.nix") ];
+      assertions = [
+        {
+          assertion = builtins.elem "virtio_blk" config.boot.initrd.availableKernelModules;
+          message = "The generated host must load the VM disk driver from hardware.nix.";
+        }
+      ];
       boot = {
         # Resume from the configured swap device across separate QEMU processes.
         kernelParams = [ "efi=noruntime" ];

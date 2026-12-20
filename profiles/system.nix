@@ -1,0 +1,19 @@
+{
+  imports = [
+    ../modules/home.nix
+    ../modules/apps/git.nix
+    ../modules/system/storage
+    ../modules/system/backups.nix
+    ../modules/system/bluetooth.nix
+    ../modules/system/boot.nix
+    ../modules/system/docker.nix
+    ../modules/system/homeState.nix
+    ../modules/system/logging.nix
+    ../modules/system/networking.nix
+    ../modules/system/nix.nix
+    ../modules/system/preservation.nix
+    ../modules/system/ssh.nix
+    ../modules/system/sudo.nix
+    ../modules/system/warp.nix
+  ];
+}

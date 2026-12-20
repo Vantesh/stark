@@ -40,7 +40,7 @@ release (`YY.MM`). Keep `system.stateVersion` unchanged on upgrades.
 ```nix
 { profiles, ... }:
 {
-  imports = [ profiles.shell ];
+  imports = [ ./hardware.nix profiles.shell ];
   stark.user = "LOGIN";
   system.stateVersion = "YY.MM";
 }

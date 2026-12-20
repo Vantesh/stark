@@ -10,6 +10,7 @@
     profiles.desktop
     profiles.personal
     profiles.agents
+    ./hardware.nix
     ./monitors.nix
     ./power.nix
   ];

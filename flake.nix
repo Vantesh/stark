@@ -8,7 +8,6 @@
     }:
     let
       pins = import ./.tack { overrides = args.tackOverrides or { }; };
-      inherit (pins.nixpkgs) lib;
     in
     pins.flake-parts.lib.mkFlake
       {
@@ -22,10 +21,10 @@
         imports = [
           pins.flake-parts.flakeModules.modules
           pins.flake-parts.flakeModules.touchup
-        ]
-        ++ builtins.filter (path: lib.hasSuffix ".nix" path && !lib.hasInfix "/_" (toString path)) (
-          lib.filesystem.listFilesRecursive ./modules
-        );
+          ./flake/hosts.nix
+          ./flake/dev.nix
+          ./profiles
+        ];
         # Tack pins aren't in self.inputs, where flake-parts normally finds Nixpkgs.
         perSystem = { system, ... }: {
           _module.args.pkgs = pins.nixpkgs.legacyPackages.${system};
