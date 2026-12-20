@@ -34,7 +34,7 @@
     { "type": "custom",   "key": "│             │", "format": " " },
     { "type": "memory",   "key": "│   Memory   │", "format": "{percentage-bar} {used}/{total}" },
     { "type": "swap",     "key": "│ 󰓡  Swap     │", "format": "{percentage-bar} {used}/{total}" },
-    { "type": "disk",     "key": "│ 󰋊  Disk     │", "format": "{size-percentage-bar} {size-used}/{size-total}", "folders": "/" },
+    { "type": "disk",     "key": "│ 󰋊  Disk     │", "format": "{size-percentage-bar} {size-used}/{size-total}", "folders": "/nix" },
     { "type": "custom", "format": "{#{{colors.primary.default.hex}}}╰─────────────╯{#{{colors.secondary.default.hex}}}╰───────────────────────────────╯{#}" }
   ]
 }
