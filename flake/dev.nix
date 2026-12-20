@@ -6,7 +6,7 @@
 }:
 {
   perSystem =
-    { pkgs, ... }:
+    { pkgs, self', ... }:
     let
       root = ../.;
       # Keep unrelated edits out of the lint and test cache keys.
@@ -51,7 +51,6 @@
           ++ nixLinters
           ++ [
             pkgs.gitleaks
-            pkgs.nh
             (pkgs.writeShellScriptBin "tack" ''
               if [[ ''${1-} == update && -z ''${GITHUB_TOKEN:-}''${GH_TOKEN:-} &&
                     ''${TACK_NO_TOKEN:-} != 1 && ''${TACK_NIX_CONF_TOKENS:-} != 1 ]]; then
@@ -65,42 +64,51 @@
       };
       formatter = pkgs.nixfmt-tree;
 
-      checks = import ../checks { inherit mkHost lib pkgs; } // {
-        gitleaks = pkgs.runCommand "gitleaks" { } ''
-          ${lib.getExe pkgs.gitleaks} dir --redact --no-banner ${root}
-          touch "$out"
-        '';
-        nix-lint = pkgs.runCommand "nix-lint" { nativeBuildInputs = nixLinters; } ''
-          cd ${nixSource}
-          find . -name '*.nix' -print0 | xargs -0 nixfmt --check
-          statix check .
-          deadnix --fail --hidden .
-          touch "$out"
-        '';
-        python =
-          pkgs.runCommand "python-check"
-            {
-              nativeBuildInputs = pythonTools ++ [
-                pkgs.bash
-                pkgs.gitMinimal
-                pkgs.nix.out
-              ];
-            }
-            ''
-              export HOME=$TMPDIR/home
-              mkdir -p "$HOME"
-              cd ${pythonSource}
-              # Give the extensionless installer a Python filename for static analysis.
-              cp install "$TMPDIR/install.py"
-              mapfile -d "" -t files < <(find . -name '*.py' -print0)
-              files+=("$TMPDIR/install.py")
-              ruff check --no-cache --config pyproject.toml "''${files[@]}"
-              ruff format --check --no-cache --config pyproject.toml "''${files[@]}"
-              pyrefly check --config pyproject.toml "''${files[@]}"
-              pyscn check "''${files[@]}"
-              python3 -B -m pytest -q -p no:cacheprovider checks
-              touch "$out"
-            '';
-      };
+      checks =
+        import ../checks {
+          inherit
+            mkHost
+            lib
+            pkgs
+            ;
+          inherit (self'.packages) stark;
+        }
+        // {
+          gitleaks = pkgs.runCommand "gitleaks" { } ''
+            ${lib.getExe pkgs.gitleaks} dir --redact --no-banner ${root}
+            touch "$out"
+          '';
+          nix-lint = pkgs.runCommand "nix-lint" { nativeBuildInputs = nixLinters; } ''
+            cd ${nixSource}
+            find . -name '*.nix' -print0 | xargs -0 nixfmt --check
+            statix check .
+            deadnix --fail --hidden .
+            touch "$out"
+          '';
+          python =
+            pkgs.runCommand "python-check"
+              {
+                nativeBuildInputs = pythonTools ++ [
+                  pkgs.bash
+                  pkgs.gitMinimal
+                  pkgs.nix.out
+                ];
+              }
+              ''
+                export HOME=$TMPDIR/home
+                mkdir -p "$HOME"
+                cd ${pythonSource}
+                # Give the extensionless installer a Python filename for static analysis.
+                cp install "$TMPDIR/install.py"
+                mapfile -d "" -t files < <(find . -name '*.py' -print0)
+                files+=("$TMPDIR/install.py")
+                ruff check --no-cache --config pyproject.toml "''${files[@]}"
+                ruff format --check --no-cache --config pyproject.toml "''${files[@]}"
+                pyrefly check --config pyproject.toml "''${files[@]}"
+                pyscn check "''${files[@]}"
+                python3 -B -m pytest -q -p no:cacheprovider checks
+                touch "$out"
+              '';
+        };
     };
 }

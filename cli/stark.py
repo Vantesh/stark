@@ -6,18 +6,20 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
-import tempfile
 import time
 import tomllib
 from collections.abc import Iterator
 from pathlib import Path
 
-ROOT = Path(__file__).parents[3]
+POLICY = Path("/etc/stark")
+PERSIST = Path("/persist")
 PROFILE = Path("/nix/var/nix/profiles/system")
 BOOTED = Path("/run/booted-system")
 ACTIVE = Path("/run/current-system")
+SUDO = "/run/wrappers/bin/sudo"
 EFIVARS = Path("/sys/firmware/efi/efivars")
 
 
@@ -25,103 +27,14 @@ def log(message: str) -> None:
     print(f"stark: {message}", file=sys.stderr)
 
 
-def pick_config() -> str:
-    picker = subprocess.run(["tv", "stark-config"], check=False, stdout=subprocess.PIPE, text=True)
-    if picker.returncode == 130:
-        return ""
-    picker.check_returncode()
-    return picker.stdout.strip()
-
-
-def config_files() -> dict[str, list[Path]]:
-    config = Path(os.getenv("XDG_CONFIG_HOME") or Path.home() / ".config")
-    state = Path(
-        os.getenv("NOCTALIA_STATE_HOME")
-        or os.getenv("XDG_STATE_HOME")
-        or Path.home() / ".local/state"
-    )
-    files = {
-        "fish": [config / "fish/config.fish"],
-        "hyprland": sorted((config / "hypr").glob("*.lua")),
-        "kitty": [config / "kitty/kitty.conf", config / "kitty/open-actions.conf"],
-        "noctalia": [config / "noctalia/config.toml", state / "noctalia/settings.toml"],
-    }
-    return {name: [path for path in paths if path.is_file()] for name, paths in files.items()}
-
-
-def inspect_config(app: str | None, list_apps: bool) -> None:
-    files = config_files()
-    available = [name for name, paths in files.items() if paths]
-    if list_apps or (app is None and (not sys.stdout.isatty() or not shutil.which("tv"))):
-        for name in available:
-            print(name)
-        return
-    if app is None and available:
-        app = pick_config()
-    if app:
-        print_config(files, app)
-
-
-def print_config(files: dict[str, list[Path]], app: str) -> None:
-    if app not in files:
-        sys.exit(f"Unknown app: {app}. Run stark config --list to see installed apps.")
-    if not files[app]:
-        sys.exit(f"No installed configuration found for {app}.")
-    for path in files[app]:
-        print(f"==> {path} <==")
-        print(path.read_text())
-
-
-def set_icon(path: str) -> None:
-    subprocess.run(
-        [
-            "busctl",
-            "call",
-            "org.freedesktop.Accounts",
-            f"/org/freedesktop/Accounts/User{os.getuid()}",
-            "org.freedesktop.Accounts.User",
-            "SetIconFile",
-            "s",
-            path,
-        ],
-        check=True,
-    )
-
-
-def avatar(username: str | None, clear: bool) -> None:
-    if clear:
-        set_icon("")
-        return
-    if not username or not re.fullmatch(r"[a-zA-Z0-9-]{1,39}", username):
-        sys.exit("Expected a GitHub username.")
-    with tempfile.TemporaryDirectory() as directory:
-        image = Path(directory) / "avatar"
-        subprocess.run(
-            [
-                "curl",
-                "--fail",
-                "--silent",
-                "--show-error",
-                "--location",
-                "--proto",
-                "=https",
-                "--max-time",
-                "30",
-                "--max-filesize",
-                "1048576",
-                "--output",
-                image,
-                f"https://github.com/{username}.png?size=256",
-            ],
-            check=True,
-        )
-        if not image.read_bytes().startswith((b"\xff\xd8\xff", b"\x89PNG\r\n\x1a\n")):
-            sys.exit("Expected a JPEG or PNG avatar from GitHub.")
-        set_icon(str(image))
+def checkout_path() -> Path:
+    return Path(os.environ.get("NH_OS_FLAKE") or ".").resolve()
 
 
 def enter_checkout() -> None:
-    checkout = Path(os.environ.get("NH_OS_FLAKE") or ROOT)
+    checkout = checkout_path()
+    if not (checkout / ".git").is_dir():
+        sys.exit(f"Expected a Git checkout at {checkout}. Set NH_OS_FLAKE to its root.")
     os.chdir(checkout)
     os.environ.pop("TACK_DIR", None)
     for name in subprocess.check_output(
@@ -141,13 +54,24 @@ def pins_changed() -> bool:
     )
 
 
-def update_pins(names: list[str], exclude: list[str], list_pins: bool = False) -> None:
+def pins_file(checkout: Path) -> Path:
+    path = checkout / ".tack/pins.toml"
+    if not path.is_file():
+        sys.exit(f"Missing {path}. Set NH_OS_FLAKE to a Tack checkout.")
+    return path
+
+
+def list_pins() -> None:
+    groups = tomllib.loads(pins_file(checkout_path()).read_text())["inputs"]
+    for group, pins in groups.items():
+        print(group, *pins, sep="\n")
+
+
+def update_pins(names: list[str], exclude: list[str]) -> None:
+    if any(name.startswith("-") for name in names + exclude):
+        sys.exit("Pin and group names cannot start with '-'.")
     enter_checkout()
-    if list_pins:
-        groups = tomllib.loads(Path(".tack/pins.toml").read_text())["inputs"]
-        for group, pins in groups.items():
-            print(group, *pins, sep="\n")
-        return
+    pins_file(Path.cwd())
     if pins_changed():
         sys.exit("Commit or stash changes in .tack/ before updating.")
     log("Updating Tack pins…")
@@ -177,12 +101,7 @@ def checkout_deployed() -> bool:
 
 def rebuild(mode: str) -> None:
     enter_checkout()
-    log(f"Running nh os {mode}…")
     subprocess.run(["nh", "os", mode, "--diff", "full", "."], check=True)
-    if mode == "build":
-        log("Build complete. No activation.")
-    else:
-        system_status()
 
 
 def system_generations() -> tuple[dict[int, Path], int]:
@@ -227,7 +146,7 @@ def list_generations() -> None:
 def diff(numbers: list[int]) -> None:
     generations, profile = system_generations()
     if len(numbers) > 2 or not all(n in generations for n in numbers):
-        sys.exit("Specify up to two existing generations. See: stark gen")
+        sys.exit("Specify up to two existing generations. See: stark list")
     if len(numbers) < 2:
         selected = numbers[0] if numbers else profile
         ids = list(generations)
@@ -278,7 +197,8 @@ def delete_generations(remove: dict[str, Path], keep: int, backup: Path) -> None
         if prune_candidates(keep) != remove:
             sys.exit("Generations changed. Run prune again.")
         subprocess.run(
-            ["nix-env", "--profile", PROFILE, "--delete-generations", *remove], check=True
+            [ACTIVE / "sw/bin/nix-env", "--profile", PROFILE, "--delete-generations", *remove],
+            check=True,
         )
         subprocess.run([PROFILE / "bin/switch-to-configuration", "boot"], check=True)
     except BaseException:
@@ -308,7 +228,7 @@ def prune(keep: int) -> None:
         print("Nothing to prune.")
         return
     if os.geteuid() != 0:
-        os.execvp("sudo", ["sudo", sys.executable, "-I", __file__, "gen", "prune", str(keep)])
+        os.execv(SUDO, [SUDO, sys.executable, "-I", __file__, "prune", str(keep)])
     if input(f"Delete system generations {', '.join(remove)}? [y/N] ").lower() != "y":
         sys.exit("Cancelled.")
     try:
@@ -364,11 +284,14 @@ def print_generations(roles: dict[int, list[str]]) -> None:
         print("Active system: temporary (no matching generation)")
     sources: dict[str, list[str]] = {}
     for role, system in (("active", ACTIVE), ("booted", BOOTED), ("profile", PROFILE)):
-        sources.setdefault(deployed_source(system), []).append(role)
-    print("Sources:", " | ".join(f"{'/'.join(tags)} {src}" for src, tags in sources.items()))
+        src = system / "src"
+        path = src.resolve() if src.is_dir() else "unavailable"
+        sources.setdefault(f"{deployed_source(system)} {path}", []).append(role)
+    for source, tags in sources.items():
+        print(f"Source ({'/'.join(tags)}): {source}")
 
 
-def system_status() -> None:
+def status() -> None:
     generations, number = system_generations()
     roles = generation_roles(generations, number)
     print_generations(roles)
@@ -378,10 +301,6 @@ def system_status() -> None:
     print("Kernel changes since boot (active system):", "yes" if kernel_changed() else "no")
     for scope in ("system", "user"):
         print(f"Failed {scope} units:", failed_units(scope))
-
-
-def status() -> None:
-    system_status()
     enter_checkout()
     branch, *changes = subprocess.check_output(["git", "status", "-sb"], text=True).splitlines()
     print(f"Checkout: {branch.removeprefix('## ')} ({len(changes)} changes)")
@@ -389,72 +308,179 @@ def status() -> None:
         print("Update blocked: commit or stash changes in .tack/")
 
 
-EXPECTED_FILES = {
-    "/etc/.clean",
-    "/etc/.updated",
-    "/etc/NIXOS",
-    "/etc/brave/policies/managed/noctalia-color.json",
-    "/etc/fwupd/fwupd.conf",
-    "/etc/logrotate.conf",
-    "/etc/resolv.conf",
-    "/etc/sudoers",
-    "/root/.cache/nix/binary-cache-v8.sqlite",
-    "/var/.updated",
-    "/var/lib/lastlog/lastlog2.db",
-    "/var/lib/logrotate.status",
-    "/var/lib/systemd/catalog/database",
-    "/var/lib/systemd/tpm2-srk-public-key.pem",
-    "/var/lib/systemd/tpm2-srk-public-key.tpm2b_public",
-}
-
-
-def root_files(exclude: tuple[str, ...]) -> Iterator[tuple[str, bytes]]:
-    if subprocess.check_output(["findmnt", "-nr", "-M", "/", "-o", "FSTYPE"]).strip() != b"tmpfs":
+def root_files(exclude: tuple[str, ...]) -> Iterator[str]:
+    mount = subprocess.check_output([ACTIVE / "sw/bin/findmnt", "-nr", "-M", "/", "-o", "FSTYPE"])
+    if mount.strip() != b"tmpfs":
         sys.exit("Expected a tmpfs root.")
-    find = ["sudo", "find", "/", "-xdev"]
+    find = [SUDO, ACTIVE / "sw/bin/find", "/", "-xdev"]
     for path in exclude:
         find.extend(["-path", path, "-prune", "-o"])
-    files = subprocess.check_output([*find, "-type", "f", "-printf", r"%D %s %p\0"])
+    files = subprocess.check_output([*find, "-type", "f", "-printf", r"%D %p\0"])
     # -xdev skips mounted directories but still reports file mounts like /etc/machine-id.
     root = f"{Path('/').stat().st_dev} ".encode()
     for entry in files.split(b"\0"):
-        if not entry.startswith(root):
-            continue
-        size, name = entry.removeprefix(root).split(b" ", 1)
-        yield os.fsdecode(name), size
+        if entry.startswith(root):
+            yield os.fsdecode(entry.removeprefix(root))
 
 
-def storage(show_all: bool) -> None:
-    """List unexpected files on the ephemeral root."""
-    state = json.loads((ROOT / "installer/state.json").read_text())
-    expected = EXPECTED_FILES.union(
-        "/" + p for p in state["requiredMutable"] + state["optionalMutable"]
+def display_path(path: str) -> str:
+    return path if path.isprintable() else repr(path)
+
+
+def read_policy(name: str) -> dict:
+    path = POLICY / name
+    if not path.is_file():
+        sys.exit(f"Missing {path}. This command requires profiles.storage.")
+    return json.loads(path.read_text())
+
+
+def boot_policy() -> dict:
+    boot = read_policy("boot-state.json")
+    if "state" not in boot:
+        sys.exit("Missing account policy in boot-state.json. Use the running system's Stark CLI.")
+    return boot
+
+
+def inspect_root(include_saved: bool) -> None:
+    """List files on the ephemeral root."""
+    state = boot_policy()["state"]
+    paths = set(root_files(("/tmp", "/var/cache", "/var/log")))
+    if not include_saved:
+        for path in state["requiredMutable"] + state["optionalMutable"]:
+            paths.discard("/" + path)
+    for path in sorted(paths):
+        print(display_path(path))
+
+
+def home_paths(user: dict) -> Iterator[tuple[str, Path]]:
+    for entry in user["directories"]:
+        yield "directory", Path(entry["directory"])
+    for entry in user["files"]:
+        yield "file", Path(entry["file"])
+
+
+def system_entries(boot: dict) -> Iterator[tuple[str, Path]]:
+    directories = read_policy("persistence.json")
+    for kind, paths in (("directory", directories), ("file", boot["files"])):
+        for path in paths:
+            when = "initrd " if path in boot["initrd"] else ""
+            yield when + kind, Path(path).relative_to("/")
+    for name in boot["sshHostKeys"]:
+        yield "SSH host key", Path(name)
+        yield "SSH host key", Path(name + ".pub")
+
+
+def persistence_entries(boot: dict) -> Iterator[tuple[str, Path]]:
+    yield from system_entries(boot)
+    state = boot["state"]
+    for key in ("requiredMutable", "optionalMutable", "requiredPersistent", "optionalPersistent"):
+        for name in state[key]:
+            yield key, Path(name)
+    for name in (".required", ".lock", "installation.json"):
+        yield "metadata", Path(name)
+    for user in read_policy("home-state.json")["users"].values():
+        for kind, path in home_paths(user):
+            yield f"home {kind}", Path(user["home"]).relative_to("/") / path
+
+
+def inspect_persistence() -> None:
+    boot = boot_policy()
+    for path, volume in boot["mounts"].items():
+        print(f"{volume}\t{path}")
+    for kind, path in persistence_entries(boot):
+        base = PERSIST if kind in ("metadata", "SSH host key") else Path("/")
+        print(f"{kind}\t{base / path}")
+
+
+def unclaimed_paths(root: Path, claimed: set[Path]) -> Iterator[Path]:
+    parents = {parent for path in claimed for parent in path.parents}
+
+    def visit(parent: int | None, path: Path) -> Iterator[Path]:
+        name = root if parent is None else path.name
+        fd = os.open(name, os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
+        try:
+            for entry in sorted(os.listdir(fd)):
+                child = path / entry
+                if child in claimed:
+                    continue
+                if child in parents:
+                    yield from visit(fd, child)
+                else:
+                    yield child
+        finally:
+            os.close(fd)
+
+    yield from visit(None, Path())
+
+
+def inspect_stale() -> None:
+    boot = boot_policy()
+    if os.geteuid() != 0:
+        os.execv(SUDO, [SUDO, sys.executable, "-I", __file__, "inspect", "stale"])
+    claimed = {path for _, path in persistence_entries(boot)}
+    mounts = subprocess.check_output(
+        [ACTIVE / "sw/bin/findmnt", "-nrR", "-M", PERSIST, "-o", "FSTYPE,FSROOT"]
     )
-    placeholders = {"/etc/wpa_supplicant/imperative.conf", "/usr/sbin/nft"}
-    exclude = () if show_all else ("/tmp", "/var/cache", "/var/log")
-    paths = []
-    for path, size in root_files(exclude):
-        placeholder = size == b"0" and path in placeholders
-        if show_all or (path not in expected and not placeholder):
-            paths.append(path)
-    if paths:
-        print(*sorted(paths), sep="\n")
-    elif not show_all:
-        print("No unexpected files on the ephemeral root.")
+    if mounts.splitlines() != [b"btrfs /@persist"]:
+        sys.exit("Expected @persist at /persist with no nested mounts.")
+    paths = list(unclaimed_paths(PERSIST, claimed))
+    for path in paths:
+        print(display_path(str(path)))
+    print(f"Unclaimed paths: {len(paths)}")
+
+
+def home_label(fd: int, path: Path, mode: int, generated: set[Path], label: str) -> str:
+    if not stat.S_ISLNK(mode):
+        return label
+    if path in generated and os.readlink(path.name, dir_fd=fd).startswith("/nix/store/"):
+        return "generated"
+    return "link"
+
+
+def inspect_home() -> None:
+    users = read_policy("home-state.json")["users"]
+    home = Path.home()
+    user = next((u for u in users.values() if Path(u["home"]) == home), None)
+    if not user:
+        sys.exit(f"No home policy for {home}.")
+    preview = read_policy("home-preview.json")
+    generated = set(map(Path, preview["generated"]))
+    roots = set(map(Path, preview["roots"]))
+    durable = {path for _, path in home_paths(user)}
+    branches = roots.copy()
+    branches |= {p for path in generated | durable | branches for p in path.parents}
+
+    labels = dict.fromkeys(durable, "durable") | dict.fromkeys(roots, "disposable")
+    labels[Path(".cache")] = "cache"
+
+    def visit(parent: int | None, path: Path, label: str) -> None:
+        # Open one component at a time so a replaced directory can't redirect the scan.
+        fd = os.open(
+            path if parent is None else path.name, os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent
+        )
+        try:
+            for name in sorted(os.listdir(fd)):
+                child = path / name
+                relative = child.relative_to(home)
+                try:
+                    mode = os.stat(name, dir_fd=fd, follow_symlinks=False).st_mode
+                    kind = home_label(fd, relative, mode, generated, labels.get(relative, label))
+                    descend = relative in branches and stat.S_ISDIR(mode) and kind != "cache"
+                    if not descend or relative in durable:
+                        print(f"{kind}\t{display_path(str(relative))}")
+                    if descend:
+                        visit(fd, child, kind)
+                except OSError:
+                    print(f"unreadable\t{display_path(str(relative))}")
+        finally:
+            os.close(fd)
+
+    visit(None, home, "personal")
 
 
 def command_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="stark", description=__doc__)
     commands = parser.add_subparsers(required=True)
-    icon = commands.add_parser("avatar", help="Set your avatar from GitHub or clear it")
-    source = icon.add_mutually_exclusive_group(required=True)
-    source.add_argument("username", nargs="?", help="GitHub username")
-    source.add_argument("--clear", action="store_true", help="Remove your avatar")
-    icon.set_defaults(run=avatar)
-    config = commands.add_parser("config", help="Inspect installed application configuration")
-    config.add_argument("app", nargs="?", help="Application name (default: browse with Television)")
-    config.add_argument("--list", dest="list_apps", action="store_true", help="List applications")
-    config.set_defaults(run=inspect_config)
     for mode, description in {
         "build": "Build NixOS without activating",
         "test": "Activate NixOS until reboot",
@@ -467,30 +493,37 @@ def command_parser() -> argparse.ArgumentParser:
     update.add_argument(
         "--exclude", action="append", default=[], metavar="NAME", help="Skip a pin or group"
     )
-    update.add_argument(
-        "--list", dest="list_pins", action="store_true", help="List pins and groups"
-    )
     update.set_defaults(run=update_pins)
     commands.add_parser(
-        "status", help="Check generations, sources, boot overrides, failed units and checkout"
+        "check", help="Check generations, boot overrides, units and checkout"
     ).set_defaults(run=status)
-    files = commands.add_parser("storage", help=storage.__doc__)
-    files.add_argument("--all", dest="show_all", action="store_true", help="Include expected files")
-    files.set_defaults(run=storage)
-    gen = commands.add_parser("gen", help="List and manage system generations")
-    gen.set_defaults(run=list_generations)
-    actions = gen.add_subparsers()
-    compare = actions.add_parser(
+    inspect = commands.add_parser("inspect", help="Inspect storage")
+    views = inspect.add_subparsers(required=True)
+    views.add_parser("home", help="Preview home reset impact").set_defaults(run=inspect_home)
+    views.add_parser("stale", help="Report unclaimed paths under /persist").set_defaults(
+        run=inspect_stale
+    )
+    views.add_parser(
+        "persist", help="Show mounts, persistent paths and SSH host keys"
+    ).set_defaults(run=inspect_persistence)
+    files = views.add_parser("root", help=inspect_root.__doc__)
+    files.add_argument("--include-saved", action="store_true", help="Include saved mutable files")
+    files.set_defaults(run=inspect_root)
+    listings = commands.add_parser("list", help="List system generations or Tack pins")
+    listings.set_defaults(run=list_generations)
+    targets = listings.add_subparsers()
+    targets.add_parser("pins", help="List Tack pins and groups").set_defaults(run=list_pins)
+    compare = commands.add_parser(
         "diff", help="Compare two generations or a selected generation with its predecessor"
     )
     compare.add_argument("numbers", type=int, nargs="*", metavar="GEN")
     compare.set_defaults(run=diff)
-    clean = actions.add_parser("prune", help="Keep the latest N and protected generations")
+    clean = commands.add_parser("prune", help="Remove old, unprotected system generations")
     clean.add_argument(
         "keep",
+        nargs="?",
         type=int,
         metavar="N",
-        nargs="?",
         default=5,
         help="Newest to keep (minimum and default: 5)",
     )
@@ -517,7 +550,7 @@ def main() -> None:
         else:
             log(f"{Path(error.cmd[0]).name} failed (exit {code}).")
         sys.exit(code)
-    except (OSError, tomllib.TOMLDecodeError) as error:
+    except (OSError, tomllib.TOMLDecodeError, json.JSONDecodeError) as error:
         log(str(error))
         sys.exit(1)
 

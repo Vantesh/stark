@@ -1,0 +1,16 @@
+{ pkgs, stark }:
+pkgs.runCommand "stark-cli" { } ''
+  export HOME=$TMPDIR
+  ${pkgs.gitMinimal}/bin/git init -q checkout
+  export NH_OS_FLAKE=checkout
+  if PATH= ${stark}/bin/stark update 2>error; then exit 1; fi
+  grep -F 'checkout/.tack/pins.toml' error
+
+  mkdir checkout/.tack
+  echo '[inputs.core.nixpkgs]' > checkout/.tack/pins.toml
+  PATH=${stark}/bin ${pkgs.fish}/bin/fish --no-config -c '
+    source ${stark}/share/fish/vendor_completions.d/stark.fish
+    complete -C "stark update nixp"
+  ' | grep -Fx nixpkgs
+  touch "$out"
+''

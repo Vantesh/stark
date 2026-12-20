@@ -6,7 +6,7 @@ With [`profiles.storage`](../../profiles/storage.nix), a new folder under
 Without this profile, [your own mounts](architecture.md#profiles) determine
 what survives.
 
-## Disk encryption
+## Disk layout
 
 The [installer](install.md) creates an unencrypted EFI partition at
 `/boot` and a LUKS2 partition containing the LVM pool `pool`. The pool
@@ -24,7 +24,7 @@ Seven Btrfs subvolumes keep data on disk:
 | `/persist` | `@persist` | Accounts, machine ID, keys and declared service and app data |
 | `/nix` | `@nix` | Nix store and system generations |
 | `/var/tmp` | `@tmp` | [Temporary work](#choose-a-work-directory) |
-| `/var/log` | `@log` | Logs from previous boots |
+| `/var/log` | `@log` | [Logs from previous boots](maintenance.md#read-previous-logs) |
 | `/var/cache` | `@cache` | System caches and the user’s `~/.cache` |
 | `/.snapshots` | `@snapshots` | [Local snapshots](#local-snapshots), accessible only to root |
 
@@ -37,7 +37,8 @@ If a check fails, [inspect the drive from USB](recovery.md#inspect-from-a-live-u
 
 **`~/.config`, `~/.local/share` and `~/.local/state` reset on reboot.**
 Undeclared files there never reach snapshots, including credentials written
-by development shells.
+by development shells. Run `stark inspect home` as your user to see how the
+active policy treats each path.
 
 | Label | What happens on reboot |
 | --- | --- |
@@ -78,8 +79,21 @@ refer to the same files. `~/.local/state/NAME` still resets on reboot.
 
 Copy files you need from temporary filesystems to a folder such as `~/Documents`.
 
-Use `stark storage` to inspect the root filesystem. Check the live mount
-with `findmnt -T PATH` and declared home state in `/etc/stark/home-state.json`.
+| Command | What to look for |
+| --- | --- |
+| `stark inspect home` | [Files marked `disposable`](#what-survives-a-reboot). Run as your user. |
+| `stark inspect root` | Regular files on `/`, including boot-generated files. Check `/tmp` and other mounts separately. |
+| `stark inspect root --include-saved` | Also show mutable files Stark saves, such as `/etc/passwd`. |
+| `stark inspect persist` | Required mounts, accounts, keys, metadata and declared service and home paths. |
+
+`stark inspect home` reads the active policy. Check the live mount with
+`findmnt -T PATH`, especially after changing a declaration.
+
+### Find leftover data
+
+To find saved data after disabling an app, run `stark inspect stale`.
+It lists unclaimed paths under `/persist` without deleting them.
+**Unclaimed doesn’t mean safe to delete.**
 
 ## Local snapshots
 

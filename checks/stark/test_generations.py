@@ -1,11 +1,12 @@
 import os
+import shutil
 import subprocess
 from pathlib import Path
 from unittest.mock import patch
 
 import pytest
 
-from modules.apps.stark import stark
+from cli import stark
 
 
 @pytest.fixture
@@ -24,6 +25,11 @@ def profile(tmp_path, monkeypatch):
     boot.chmod(0o700)
     monkeypatch.setattr(stark, "PROFILE", profile)
     monkeypatch.setattr(stark, "ACTIVE", tmp_path / "3")
+    active_bin = stark.ACTIVE / "sw/bin"
+    active_bin.mkdir(parents=True)
+    nix_env = shutil.which("nix-env")
+    assert nix_env
+    (active_bin / "nix-env").symlink_to(nix_env)
     monkeypatch.setattr(stark, "BOOTED", tmp_path / "1")
     efivars = tmp_path / "efivars"
     efivars.mkdir()
@@ -36,6 +42,28 @@ def profile(tmp_path, monkeypatch):
     return profile
 
 
+def test_generation_sources_survive_checkout_changes(profile, tmp_path, monkeypatch, capsys):
+    checkout = tmp_path / "checkout"
+    checkout.mkdir()
+    monkeypatch.chdir(checkout)
+    clean = tmp_path / "clean"
+    dirty = tmp_path / "dirty"
+    for source in (clean, dirty):
+        source.mkdir()
+    revision = "0123456789abcdef"
+    for system in (stark.ACTIVE, profile):
+        (system / "stark-source").write_text(f"{revision}-dirty:sha256-abcdefghijklmnop")
+        (system / "src").symlink_to(dirty)
+    (stark.BOOTED / "stark-source").write_text(revision)
+    (stark.BOOTED / "src").symlink_to(clean)
+    (checkout / "flake.nix").write_text("changed since rebuild")
+
+    stark.print_generations({3: ["active"], 1: ["booted"], 31: ["profile"]})
+    output = capsys.readouterr().out
+    assert f"Source (active/profile): 0123456789ab-dirty:abcdefghijkl {dirty}" in output
+    assert f"Source (booted): 0123456789ab {clean}" in output
+
+
 def test_kernel_detects_parameter_only_changes(profile):
     for part in ("kernel", "initrd", "kernel-modules"):
         (stark.BOOTED / part).symlink_to(stark.ACTIVE / part)
@@ -46,13 +74,27 @@ def test_kernel_detects_parameter_only_changes(profile):
     assert stark.kernel_changed()
 
 
-def test_preview_compares_selected_generation_across_gaps(profile, tmp_path):
+def test_preview_compares_selected_generation_across_gaps(profile, tmp_path, monkeypatch):
+    monkeypatch.setattr("sys.argv", ["stark", "diff"])
     with patch("subprocess.run") as run:
-        stark.diff([])
+        stark.main()
         assert run.call_args.args[0][-2:] == [tmp_path / "4", tmp_path / "31"]
 
 
-def test_prune_protects_booted_active_profile_and_newest(profile, tmp_path):
+def test_prune_preserves_keep_count_across_sudo(profile, monkeypatch):
+    monkeypatch.setattr("sys.argv", ["stark", "prune", "6"])
+    with (
+        patch("os.geteuid", return_value=1000),
+        patch("os.execv", side_effect=SystemExit) as sudo,
+        pytest.raises(SystemExit),
+    ):
+        stark.main()
+    assert sudo.call_args.args[0] == "/run/wrappers/bin/sudo"
+    assert sudo.call_args.args[1][-2:] == ["prune", "6"]
+
+
+def test_prune_protects_booted_active_profile_and_newest(profile, tmp_path, monkeypatch):
+    monkeypatch.setenv("PATH", str(tmp_path))
     with pytest.raises(SystemExit, match="at least five"):
         stark.prune(1)
     stark.prune(5)
@@ -68,7 +110,10 @@ def test_prune_reports_interruption_even_when_nothing_remains_to_prune(profile):
     for number in (2, 4):
         link = profile.parent / f"system-{number}-link"
         link.rename(backup / link.name)
-    with pytest.raises(SystemExit, match=r"\.stark-prune.*\.github/docs/recovery\.md"):
+    with pytest.raises(
+        SystemExit,
+        match=r"\.stark-prune.*follow \.github/docs/recovery\.md#recover-an-interrupted-prune",
+    ):
         stark.prune(5)
     assert {link.name for link in backup.iterdir()} == {"system-2-link", "system-4-link"}
 
