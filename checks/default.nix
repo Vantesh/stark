@@ -1,11 +1,24 @@
 {
   inputs,
+  homeManager,
   mkHost,
   lib,
   pkgs,
   stark,
 }:
 let
+  mkTestHost =
+    name: modules:
+    mkHost name (
+      [
+        {
+          stark.user = lib.mkDefault "alice";
+          system.stateVersion = lib.trivial.release;
+        }
+      ]
+      ++ modules
+    );
+  disableApps = { options, ... }: { apps = lib.mapAttrs (_: _: false) options.apps; };
   # Exercise a second user without Jarvis's personal profile.
   desktop = { profiles, ... }: {
     imports = [
@@ -26,19 +39,17 @@ let
         };
       } "base" [ "probe" ])
     ];
-    stark.user = "alice";
     home-manager.users.alice.xdg.dataHome = "/home/alice/.data";
-    system.stateVersion = lib.trivial.release;
   };
-  host = mkHost "atlas" [
+  host = mkTestHost "atlas" [
     desktop
-    ({ options, ... }: {
-      apps = lib.mapAttrs (_: _: false) options.apps;
+    disableApps
+    {
       hardware.bluetooth.enable = false;
       networking.networkmanager.enable = false;
-    })
+    }
   ];
-  enabled = mkHost "atlas" [
+  enabled = mkTestHost "atlas" [
     desktop
     {
       virtualisation.docker.rootless.enable = true;
@@ -47,9 +58,17 @@ let
   ];
   inherit (host) config;
   home = config.home-manager.users.alice;
-  without =
-    app:
-    (enabled.extendModules { modules = [ { apps.${app} = false; } ]; }).config.home-manager.users.alice;
+  unregistered = builtins.attrNames (
+    removeAttrs homeManager (
+      [
+        "home"
+        "desktop"
+        "shell"
+        "agents"
+      ]
+      ++ builtins.attrNames config.apps
+    )
+  );
 in
 {
   agent-launch = import ./agents/launch.nix { inherit pkgs host; };
@@ -58,15 +77,18 @@ in
     host = enabled;
     inherit
       config
-      mkHost
+      mkTestHost
       lib
       pkgs
       ;
   };
-  disabled-apps = builtins.seq config.system.build.toplevel.drvPath pkgs.emptyFile;
+  disabled-apps =
+    assert
+      unregistered == [ ] || throw "No profile switch for: ${lib.concatStringsSep ", " unregistered}";
+    builtins.seq config.system.build.toplevel.drvPath pkgs.emptyFile;
   exports = import ./exports.nix { inherit inputs pkgs; };
   installer-sizing = import ./installer/sizing.nix { inherit host pkgs; };
-  ordinary-home = import ./storage/ordinary.nix { inherit mkHost lib pkgs; };
+  ordinary-home = import ./storage/ordinary.nix { inherit mkTestHost lib pkgs; };
   stark = import ./stark/package.nix { inherit pkgs stark; };
   hyprland-config = config.system.build.hyprlandCheck;
   hyprland-enabled = enabled.config.system.build.hyprlandCheck;
@@ -75,39 +97,12 @@ in
   noctalia-enabled = enabled.config.system.build.noctaliaCheck;
   noctalia-unknown = import ./apps/noctalia.nix { inherit config pkgs; };
 }
-// lib.optionalAttrs (config.apps ? atuin && config.apps ? opencode) {
-  atuin-mcp =
-    let
-      servers = user: user.programs.opencode.settings.mcp.servers;
-      standalone = without "atuin";
-    in
-    assert
-      (servers enabled.config.home-manager.users.alice).atuin.command == [
-        "atuin"
-        "mcp"
-      ];
-    assert standalone.programs.opencode.enable;
-    assert !(servers standalone ? atuin);
-    pkgs.emptyFile;
-}
-// lib.optionalAttrs (config.apps ? stark && config.apps ? television) {
-  stark-television =
-    let
-      channel = user: user.xdg.configFile ? "television/cable/nixos-generations.toml";
-      standalone = without "stark";
-    in
-    assert channel enabled.config.home-manager.users.alice;
-    assert standalone.programs.television.enable && !(channel standalone);
-    assert standalone.xdg.configFile ? "television/cable/files.toml";
-    assert !(channel (without "television"));
-    pkgs.emptyFile;
-}
+// import ./apps/integrations.nix { inherit enabled lib pkgs; }
 // lib.optionalAttrs (config.apps ? chatgpt) {
   agent-instructions = import ./agents/instructions.nix {
     inherit
       home
-      mkHost
-      lib
+      mkTestHost
       pkgs
       ;
   };
@@ -117,7 +112,14 @@ in
   disabled = config;
   inherit pkgs lib;
 }
-// import ./apps/shell.nix { inherit mkHost lib pkgs; }
+// import ./apps/shell.nix {
+  inherit
+    mkTestHost
+    disableApps
+    lib
+    pkgs
+    ;
+}
 // import ./apps/desktop.nix {
   inherit
     enabled

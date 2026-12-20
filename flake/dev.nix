@@ -1,4 +1,5 @@
 {
+  config,
   inputs,
   mkHost,
   lib,
@@ -70,6 +71,7 @@
 
       checks =
         import ../checks {
+          inherit (config.flake.modules) homeManager;
           inherit
             inputs
             mkHost

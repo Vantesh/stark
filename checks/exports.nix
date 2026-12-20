@@ -3,18 +3,19 @@ let
   inherit (inputs) self home-manager nixpkgs;
   inherit (pkgs) lib;
   stateVersion = lib.trivial.release;
-  apps = [
+  # Only these exports promise to enable a matching Home Manager program.
+  programs = [
     "fish"
     "git"
     "kitty"
   ];
   standalone =
-    name:
+    name: module:
     let
       home = home-manager.lib.homeManagerConfiguration {
         inherit pkgs;
         modules = [
-          self.homeModules.${name}
+          module
           {
             home = {
               inherit stateVersion;
@@ -25,7 +26,9 @@ let
         ];
       };
     in
-    assert lib.filter (app: home.config.programs.${app}.enable) apps == [ name ];
+    assert
+      lib.filter (app: home.config.programs.${app}.enable) programs
+      == lib.optional (builtins.elem name programs) name;
     assert !(home.config.programs.git.settings ? user);
     home.activationPackage;
 
@@ -34,7 +37,6 @@ let
     modules = [
       home-manager.nixosModules.home-manager
       {
-        stark.user = "alice";
         users.users.alice.isNormalUser = true;
         home-manager.useGlobalPkgs = true;
         system = { inherit stateVersion; };
@@ -46,8 +48,9 @@ let
       }
     ];
   };
-  shell = base.extendModules { modules = [ self.nixosModules.shell ]; };
-  desktop = base.extendModules {
+  account = base.extendModules { modules = [ { stark.user = "alice"; } ]; };
+  shell = account.extendModules { modules = [ self.nixosModules.shell ]; };
+  desktop = account.extendModules {
     modules = [
       self.nixosModules.desktop
       { nixpkgs.config.allowUnfree = true; }
@@ -66,6 +69,12 @@ let
     assert builtins.attrNames logins == [ "alice" ];
     assert logins.alice.extraGroups == [ ];
     assert !config.apps.stark;
+    assert
+      config.nix.settings.extra-substituters or [ ] == base.config.nix.settings.extra-substituters or [ ];
+    assert
+      config.nix.settings.extra-trusted-public-keys or [ ]
+      == base.config.nix.settings.extra-trusted-public-keys or [ ];
+    assert config.security.sudo-rs.extraRules == base.config.security.sudo-rs.extraRules;
     assert config.programs.hyprland.enable == graphical;
     assert config.services.displayManager.noctalia-greeter.enable == graphical;
     assert !config.hardware.i2c.enable && !config.services.smartd.enable;
@@ -75,7 +84,8 @@ let
     assert !(config.boot.initrd.systemd.services ? restore-identity);
     builtins.seq config.system.build.toplevel.drvPath true;
 in
+assert lib.all (name: self.homeModules ? ${name}) programs;
 assert consumer false shell;
 assert consumer true desktop;
 assert consumer true combined;
-pkgs.linkFarm "standalone-homes" (lib.genAttrs apps standalone)
+pkgs.linkFarm "standalone-homes" (lib.mapAttrs standalone self.homeModules)

@@ -1,7 +1,7 @@
 {
   config,
   host,
-  mkHost,
+  mkTestHost,
   lib,
   pkgs,
 }:
@@ -9,11 +9,10 @@ let
   policy = cfg: builtins.fromJSON cfg.environment.etc."stark/home-state.json".text;
   inspection = cfg: builtins.fromJSON cfg.environment.etc."stark/home-preview.json".text;
   disabled = (policy config).users.alice;
-  minimal = mkHost "minimal" [
+  minimal = mkTestHost "minimal" [
     ({ profiles, ... }: {
       imports = [ profiles.storage ];
       stark.user = "bob";
-      system.stateVersion = lib.trivial.release;
     })
   ];
   shell = minimal.extendModules {

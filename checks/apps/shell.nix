@@ -1,20 +1,13 @@
 {
-  mkHost,
+  mkTestHost,
+  disableApps,
   lib,
   pkgs,
 }:
 let
-  host = mkHost "shell" [
-    ({ profiles, ... }: {
-      imports = [ profiles.shell ];
-      stark.user = "alice";
-      system.stateVersion = lib.trivial.release;
-    })
-  ];
+  host = mkTestHost "shell" [ ({ profiles, ... }: { imports = [ profiles.shell ]; }) ];
   home = host.config.home-manager.users.alice;
-  bare = host.extendModules {
-    modules = [ ({ options, ... }: { apps = lib.mapAttrs (_: _: false) options.apps; }) ];
-  };
+  bare = host.extendModules { modules = [ disableApps ]; };
   config = home.xdg.configFile;
   setup = user: ''
     export HOME="$PWD" XDG_RUNTIME_DIR="$PWD" TERM=xterm-256color

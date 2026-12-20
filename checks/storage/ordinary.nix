@@ -1,14 +1,12 @@
 {
-  mkHost,
+  mkTestHost,
   lib,
   pkgs,
 }:
 let
-  host = mkHost "ordinary" [
+  host = mkTestHost "ordinary" [
     ({ profiles, ... }: {
       imports = [ profiles.desktop ];
-      stark.user = "alice";
-      system.stateVersion = lib.trivial.release;
       services.openssh.enable = true;
       fileSystems = {
         "/" = {
