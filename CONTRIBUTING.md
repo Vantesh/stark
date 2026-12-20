@@ -5,92 +5,89 @@
 
 ## Design principles
 
-- Keep hardware settings and local overrides in [`hosts/`](hosts/).
-- Put shared behavior in [`modules/`](modules/). A shell-only host should
-  work without a desktop or a personal profile.
-- Keep application settings with the application. For example, the
-  [LocalSend module](modules/apps/localsend.nix) installs the package and
-  defines its window rule.
+- Prefer application, NixOS and Home Manager defaults. Declare only what
+  Stark changes. Explain why a non-obvious override is necessary.
+- Make dependencies explicit. Hosts select profiles and own hardware
+  settings and local overrides. Profiles list what they include. A shell-only
+  host must work without a desktop or a personal profile.
+- Keep firewall rules, persistent paths and shortcuts with the feature
+  that needs them.
+- Enable optional integrations only when both features are present.
+  Removing one app should leave the other usable.
+- Start with a direct implementation. Add a helper, wrapper or option
+  only when you can point to repeated logic or a choice a real caller needs.
 
-See [Modules and profiles](.github/docs/architecture.md) for the directory
-layout and examples.
-
-## Tech stack
-
-<table>
-  <thead>
-    <tr>
-      <th align="left" width="34%">Component</th>
-      <th align="left" width="1200">Tools</th>
-    </tr>
-  </thead>
-  <tbody>
-    <tr>
-      <td>System</td>
-      <td>NixOS and Home Manager, composed with flake-parts</td>
-    </tr>
-    <tr>
-      <td>Dependencies</td>
-      <td>Tack pins the versions in <code>.tack/</code></td>
-    </tr>
-    <tr>
-      <td>Desktop</td>
-      <td>Hyprland and Noctalia</td>
-    </tr>
-    <tr>
-      <td>Installation</td>
-      <td>Python and Disko for installation and disk layout</td>
-    </tr>
-    <tr>
-      <td>CLI</td>
-      <td>Python with Fish completions</td>
-    </tr>
-    <tr>
-      <td>Tests</td>
-      <td>pytest and NixOS VM tests</td>
-    </tr>
-  </tbody>
-</table>
+See [Architecture](ARCHITECTURE.md) for how the system fits together and
+the [repository map](ARCHITECTURE.md#repository-map) for where to make changes.
 
 ## Development
 
-Run `nix develop` from the repository root to enter the development shell.
-To enable the [Git hooks](.githooks/) for this checkout, run
-
-```sh
-git config core.hooksPath .githooks
-```
-
-Nix ignores untracked files. Use `git add -N PATH` to include a new file
-in local builds without staging its contents.
+| Goal | Run at the repository root |
+| --- | --- |
+| Enter the development shell | `nix develop` |
+| Enable [Git hooks](.githooks/) for this checkout | `git config core.hooksPath .githooks` |
+| Include a new file in local flake builds without staging its contents | `git add -N PATH` |
 
 ## Naming conventions
 
+Name files and directories after what they do. When moving files, update
+imports, test fixtures, guides and active task references in the same change.
+
 - **Hosts** use lowercase names such as `jarvis` or `dum-e`. The directory
-  under [`hosts/`](hosts/) sets the [hostname](.github/docs/hosts.md#hostnames-and-partition-labels).
+  under [`hosts/`](hosts/) sets the [hostname](docs/configuration.md#hostnames-and-partition-labels).
 - **Nix** uses `lowerCamelCase` for local names and multiword module files,
-  e.g. `hostLabel` and `missionCenter.nix`. Prefix helper files with `_`
-  to exclude them from automatic module discovery.
+  e.g. `hostLabel` and `homeState.nix`. Import modules in the relevant
+  [profile](profiles/). Helpers need no special filename.
 - **Python** uses `snake_case` for files and functions, `PascalCase` for
   classes and `UPPER_CASE` for constants.
+
+## Add or remove an app
+
+Add standalone packages to [`packages.nix`](modules/apps/packages.nix).
+For configured apps, import one [app module](modules/apps/) in the profile.
+Split out `home.nix` only when the settings work in plain Home Manager.
+
+For a [per-host switch](profiles/apps.nix), define `flake.modules.homeManager.NAME`
+and add `NAME` to the profile’s `inherit (homeManager)` list.
+
+Before removing an optional module, [disable it](docs/configuration.md#disable-an-app)
+on each affected host and rebuild so cleanup runs. Remove its file, profile
+entries and host overrides together. Update the [app checks](checks/apps/).
 
 ## Code style
 
 Use `nixfmt` for Nix and `ruff format` for Python. Keep formatting changes
 local to the code you’re editing.
 
-If you change a `stark` command, update its [Fish completions](cli/stark.fish)
+If you change a `stark` command, update its [shell completions](cli/)
 and the relevant [guide](README.md#documentation).
+
+## Documentation
+
+Start with the reader’s goal. Let a heading or a short example do the work.
+Explain why a choice matters, put warnings before the step they affect and
+link to upstream manuals for tool details. Keep the Stark jokes.
+
+The [README](README.md) explains why Stark exists and who it’s for.
+[Architecture](ARCHITECTURE.md) explains how the system fits together and
+why it works that way. Put procedures in the relevant [guide](docs/).
+Keep the common path on one page and link to exceptional cases.
+
+Use concrete examples that don’t depend on today’s app selection. Link to
+[profiles](profiles/) or [exports](flake/exports.nix) for current choices.
 
 ## Testing
 
-Before adding a test, ask: **What real bug would this test catch?**
+**What bug would this test catch?** A desktop can evaluate even when its
+terminal shortcut points to a missing launcher. Check what it actually launches.
 
-For bug fixes, write a regression test first whenever practical.
-Verify that it fails before the fix and passes after.
+**What valid change would break this test?** Replacing an editor shouldn’t
+break a storage check. Use a fixture for the storage rule and test an app’s
+integration separately. Derive expected results from the requirement, not
+from the code under test.
 
-See the [testing guide](checks/README.md) for conventions, examples
-and how to run tests.
+For bug fixes, [write a regression test](checks/README.md) first when
+practical. Verify that it fails before the fix and passes after.
 
 ## Commit messages
 

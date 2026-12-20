@@ -219,7 +219,7 @@ def prune(keep: int) -> None:
     backup = PROFILE.parent / ".stark-prune"
     blocked = (
         f"{backup} exists. Wait for any running prune to finish. "
-        "If interrupted, follow .github/docs/recovery.md#recover-an-interrupted-prune."
+        "If interrupted, follow docs/recovery.md#recover-an-interrupted-prune."
     )
     if backup.exists(follow_symlinks=False):
         sys.exit(blocked)

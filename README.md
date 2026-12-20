@@ -9,71 +9,52 @@
   <em>Proof that declarative systems have a heart.</em>
 </p>
 
-A NixOS flake for desktops and headless systems.
+Stark is my NixOS configuration for desktops and headless machines. I use it
+on [Jarvis](hosts/jarvis/default.nix), my Dell Precision 5530.
 
-## Hosts
+## Why Stark?
 
-<table>
-  <thead>
-    <tr>
-      <th align="left" width="34%">Host</th>
-      <th align="left" width="600">Machine</th>
-      <th align="left" width="600">Role</th>
-    </tr>
-  </thead>
-  <tbody>
-    <tr>
-      <td><a href="hosts/jarvis/default.nix"><code>jarvis</code></a></td>
-      <td>Dell Precision 5530</td>
-      <td>Primary workstation</td>
-    </tr>
-  </tbody>
-</table>
+I want to be able to rebuild my workstation without remembering every
+change I made to it. I also want to take my shell to another machine
+without bringing along my desktop, hardware settings or Git identity.
+
+Each machine chooses [profiles](profiles/) that share the same underlying
+modules. The desktop includes the shell. A headless machine can use the
+shell on its own.
+
+Stark makes a deliberate choice about what to keep. On a standard install,
+personal folders like `~/Projects` survive reboots automatically. Application
+settings, data and state under `~/.config`, `~/.local/share` and `~/.local/state`
+start fresh unless Stark generates them or explicitly keeps them.
+
+That gives me two ways to undo a mistake. I can boot an older system
+without rewinding my work, or restore a file from a local snapshot
+without rolling back the system.
+
+## Getting started
+
+**Installing Stark erases the selected drive.** The [USB installer](docs/installation.md)
+sets up an encrypted system on an x86-64 UEFI machine. After installation,
+use `stark` to rebuild, update dependencies and compare generations.
+
+Already have a NixOS or Home Manager configuration?
+[Import individual modules or a profile](docs/reuse.md) and keep your
+existing users and disk layout.
 
 ## Documentation
 
-<table>
-  <thead>
-    <tr>
-      <th align="left" width="34%">Guide</th>
-      <th align="left" width="1200">Description</th>
-    </tr>
-  </thead>
-  <tbody>
-    <tr>
-      <td><a href=".github/docs/install.md">Installation</a></td>
-      <td>Install Stark from USB and complete the first boot.</td>
-    </tr>
-    <tr>
-      <td><a href=".github/docs/hosts.md">Hosts</a></td>
-      <td>Add a machine or reuse a saved configuration.</td>
-    </tr>
-    <tr>
-      <td><a href=".github/docs/architecture.md">Modules and profiles</a></td>
-      <td>Choose profiles and configure individual applications.</td>
-    </tr>
-    <tr>
-      <td><a href=".github/docs/identity.md">Login and Git identity</a></td>
-      <td>Set up a login, Git signing and SSH keys.</td>
-    </tr>
-    <tr>
-      <td><a href=".github/docs/maintenance.md">Maintenance</a></td>
-      <td>Rebuild the system, update dependencies and prune old generations.</td>
-    </tr>
-    <tr>
-      <td><a href=".github/docs/storage.md">Storage</a></td>
-      <td>See what survives a reboot and how Stark handles swap and encryption.</td>
-    </tr>
-    <tr>
-      <td><a href=".github/docs/secureboot.md">Secure Boot</a></td>
-      <td>Manage signing keys and enable TPM disk unlock.</td>
-    </tr>
-    <tr>
-      <td><a href=".github/docs/recovery.md">Recovery</a></td>
-      <td>Boot a previous generation or recover files from a live USB.</td>
-    </tr>
-  </tbody>
-</table>
+- [Architecture](ARCHITECTURE.md) — how Stark builds a system and where data lives
+- [Configuration](docs/configuration.md) — hosts, profiles, applications and identity
+- [Storage and persistence](docs/storage.md) — what survives a reboot and how to keep app data
+- [Maintenance](docs/maintenance.md) — rebuilds, updates, generations and logs
+- [Secure Boot](docs/secure-boot.md) — signing keys and TPM unlock
+- [Recovery](docs/recovery.md) — boot a working system or restore files
+
+## Contributing
+
+See [Contributing](CONTRIBUTING.md) for development conventions and
+[Tests](checks/README.md) for the checks to run. Report security issues
+[privately](SECURITY.md).
 
 <p align="center">
   <sub>Built in a cave, with a box of flakes.</sub>
