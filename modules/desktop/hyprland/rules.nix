@@ -47,9 +47,6 @@ let
       }
     )
 
-    (rule "immediate-wine-exe" { title = ".*\\.exe"; } { immediate = true; })
-    (rule "immediate-minecraft" { title = ".*minecraft.*"; } { immediate = true; })
-    (rule "immediate-steam-app" { class = "^(steam_app_.*)$"; } { immediate = true; })
     (rule "youtube-opacity" { title = ".*(YouTube).*"; } { opacity = "1.0 override"; })
 
     (centeredFloat "nvidia-settings" { class = "^nvidia-settings$"; } "0.7" "0.7")

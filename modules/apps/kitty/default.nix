@@ -7,7 +7,7 @@
       action launch --type=background xdg-terminal-exec -- ssh -- $URL
     '';
 
-    # TODO: Switch to the built-in Kitty template once nixpkgs includes noctalia-dev/noctalia#5566.
+    # Noctalia #5566 fixes apply, but undo still edits the read-only kitty.conf.
     programs.kitty.extraConfig = "include themes/noctalia.conf";
     programs.noctalia.settings.theme.templates.user.kitty = {
       input_path = "${osConfig.programs.noctalia.package}/share/noctalia/assets/templates/kitty/kitty.conf";
