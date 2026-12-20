@@ -20,11 +20,6 @@
         '';
       };
 
-    desktop = {
-      programs.noctalia.settings.theme.templates.user.starship = {
-        input_path = "${./starship.toml}";
-        output_path = "$XDG_CONFIG_HOME/starship.toml";
-      };
-    };
+    desktop.xdg.configFile."starship.toml".source = ./starship.toml;
   };
 }

@@ -1,6 +1,13 @@
 {
   flake.modules.nixos.system = { config, lib, ... }: {
     config = lib.mkIf config.virtualisation.docker.rootless.enable {
+      home-manager.users.${config.stark.user} = { config, ... }: {
+        persist.directories = [
+          "${config.xdg.configHome}/docker"
+          "${config.xdg.dataHome}/docker"
+        ];
+        home.sessionVariables.DOCKER_CONFIG = "${config.xdg.configHome}/docker";
+      };
       virtualisation.docker.rootless = {
         setSocketVariable = true;
         daemon.settings.hosts = [ "fd://" ];

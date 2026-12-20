@@ -12,7 +12,7 @@ output = '{split:\t:1..}'
 
 [preview]
 shell = "fish"
-command = 'journalctl -b --no-pager -o short-iso -n 50 SYSLOG_IDENTIFIER={split:\t:0} 2>/dev/null'
+command = 'journalctl --no-pager -o short-iso -n 50 SYSLOG_IDENTIFIER={split:\t:0} 2>/dev/null'
 
 [ui]
 layout = "portrait"
@@ -29,5 +29,5 @@ mode = "execute"
 description = "View all logs for the selected identifier in a pager"
 shell = "fish"
 separator = "\u0000"
-command = "journalctl -b --no-pager -o short-iso {split:\u0000:..|map:{split:\\t:0|prepend:SYSLOG_IDENTIFIER=}|join: } | less"
+command = "journalctl --no-pager -o short-iso {split:\u0000:..|map:{split:\\t:0|prepend:SYSLOG_IDENTIFIER=}|join: } | less"
 mode = "fork"

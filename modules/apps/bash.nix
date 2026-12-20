@@ -6,15 +6,14 @@
       ...
     }:
     {
+      persist.directories = [ (builtins.dirOf config.programs.bash.historyFile) ];
       home.shellAliases.diff = "diff --color=auto";
       programs.bash = {
         enable = true;
         package = lib.mkDefault null;
         shellOptions = [
           "histappend"
-          "checkwinsize"
           "globstar"
-          "cmdhist"
           "nocaseglob"
           "autocd"
           "cdspell"
@@ -27,8 +26,6 @@
         historySize = 500000;
         historyFile = "${config.xdg.stateHome}/bash/history";
         historyIgnore = [
-          "&"
-          "[ ]*"
           "exit"
           "ls"
           "bg"
@@ -57,8 +54,6 @@
           bind "set mark-symlinked-directories on"
           bind '"\e[A": history-search-backward'
           bind '"\e[B": history-search-forward'
-          bind '"\e[C": forward-char'
-          bind '"\e[D": backward-char'
 
           unalias ls cat 2>/dev/null || true
           ls() {
@@ -75,7 +70,6 @@
               command cat "$@"
             fi
           }
-          export LESS='-R --use-color -Dd+r$Du+b$'
 
           set -o noclobber
         '';

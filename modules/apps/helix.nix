@@ -1,9 +1,10 @@
 { mimeDefaults, ... }:
 {
-  apps.shell.helix =
-    { pkgs, ... }:
+  flake.modules.homeManager.helix =
+    { config, pkgs, ... }:
     {
       imports = [ ./_nixd.nix ];
+      persist.directories = [ "${config.xdg.configHome}/helix" ];
       home.sessionVariables = {
         EDITOR = "hx";
         SUDO_EDITOR = "hx";

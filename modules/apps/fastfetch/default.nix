@@ -1,11 +1,11 @@
 {
-  apps.shell.fastfetch = {
+  flake.modules.homeManager.fastfetch = {
     programs.fastfetch.enable = true;
   };
 
   flake.modules.homeManager.desktop =
-    { appEnabled, lib, ... }:
-    lib.mkIf (appEnabled "fastfetch") {
+    { config, lib, ... }:
+    lib.mkIf config.programs.fastfetch.enable {
       programs.noctalia.settings.theme.templates.user.fastfetch = {
         input_path = "${./config.jsonc}";
         output_path = "$XDG_CONFIG_HOME/fastfetch/config.jsonc";

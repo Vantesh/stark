@@ -1,13 +1,18 @@
+{ config, ... }:
+let
+  inherit (config.flake.modules) homeManager;
+in
 {
   imports = [
-    ../modules/apps/atuin
+    ../modules/apps/atuin.nix
     ../modules/apps/bash.nix
     ../modules/apps/bat.nix
     ../modules/apps/direnv.nix
     ../modules/apps/fastfetch
     ../modules/apps/fish
-    ../modules/apps/fd.nix
+    ../modules/apps/gh.nix
     ../modules/apps/helix.nix
+    ../modules/apps/less.nix
     ../modules/apps/lez
     ../modules/apps/mise.nix
     ../modules/apps/nixIndex.nix
@@ -16,8 +21,18 @@
     ../modules/apps/stark
     ../modules/apps/starship
     ../modules/apps/television
-    ../modules/apps/ripgrep.nix
-    ../modules/apps/zoxide.nix
+    ../modules/apps/zoxide
     ../modules/xdg.nix
   ];
+
+  flake.modules.nixos.shell = import ./apps.nix homeManager.shell {
+    inherit (homeManager)
+      atuin
+      fastfetch
+      gh
+      helix
+      rbw
+      television
+      ;
+  };
 }

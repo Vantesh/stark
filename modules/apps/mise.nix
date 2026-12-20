@@ -1,7 +1,13 @@
+{ pins, ... }:
 {
   flake.modules.homeManager.shell =
-    { pins, pkgs, ... }:
+    { config, pkgs, ... }:
     {
+      persist.directories = [
+        "${config.xdg.configHome}/mise"
+        "${config.xdg.dataHome}/mise"
+        "${config.xdg.stateHome}/mise"
+      ];
       programs.mise = {
         enable = true;
         package = pkgs.runCommand "mise-${pins._meta.mise.version}" { meta.mainProgram = "mise"; } ''

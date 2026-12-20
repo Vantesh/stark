@@ -1,4 +1,3 @@
-palette = "noctalia"
 add_newline  = false
 format       = '$username$hostname$directory$git_branch$git_state$git_status$git_commit$line_break$status$character'
 right_format = '$time$cmd_duration'
@@ -48,10 +47,3 @@ right_format = '$time$cmd_duration'
 [username]
   format      = '[$user]($style) in '
   show_always = true
-
-[palettes.noctalia]
-red = "{{colors.terminal_normal_red.default.hex}}"
-green = "{{colors.terminal_normal_green.default.hex}}"
-yellow = "{{colors.terminal_normal_yellow.default.hex}}"
-cyan = "{{colors.terminal_normal_cyan.default.hex}}"
-magenta = "{{colors.terminal_normal_magenta.default.hex}}"
