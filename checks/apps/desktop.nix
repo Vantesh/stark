@@ -1,5 +1,6 @@
 {
   enabled,
+  withoutLocalSend,
   config,
   lib,
   pkgs,
@@ -23,7 +24,6 @@ let
       allowedTCPPorts
       allowedUDPPorts
     ];
-  inherit (enabled.config) apps;
 in
 {
   desktop =
@@ -32,38 +32,35 @@ in
     assert !(disabled.xdg.mimeApps.defaultApplications ? "application/x-stark-probe");
     assert home.desktop.bindings ? "Super+F17";
     assert !(disabled.desktop.bindings ? "Super+F17");
-    assert builtins.elem home.xdg.terminal-exec.package home.home.packages;
     assert lib.any (
       a: !a.assertion && lib.hasPrefix "Duplicate Hyprland shortcuts:" a.message
     ) collision.config.home-manager.users.alice.assertions;
     pkgs.emptyFile;
-}
-// lib.optionalAttrs (apps ? localsend) {
+
   localsend-firewall =
     assert lib.all (builtins.elem 53317) (ports enabled.config);
-    assert !lib.any (builtins.elem 53317) (ports config);
+    assert !lib.any (builtins.elem 53317) (ports withoutLocalSend);
     pkgs.emptyFile;
-}
-// lib.optionalAttrs (apps ? btop) {
+
   btop-launcher =
     let
       commands = map (b: b.command) (builtins.attrValues home.desktop.bindings);
       launcher = lib.findFirst (lib.hasSuffix " btop") (throw "No btop shortcut") commands;
     in
+    assert builtins.elem home.xdg.terminal-exec.package home.home.packages;
     assert builtins.elem home.programs.btop.package home.home.packages;
     pkgs.runCommand "desktop-launcher"
       {
         nativeBuildInputs = [
           home.xdg.terminal-exec.package
           home.programs.kitty.package
-          home.programs.btop.package
         ];
       }
       ''
         export HOME="$PWD" XDG_CONFIG_HOME="$PWD" XDG_DATA_DIRS=${home.programs.kitty.package}/share
         cp ${home.xdg.configFile."xdg-terminals.list".source} xdg-terminals.list
         xdg-terminal-exec() { command xdg-terminal-exec --print-cmd "$@"; }
-        btop --version
+        test -x ${home.programs.btop.package}/bin/btop
         test "$(${launcher})" = \
           $'kitty\n--class\nstark.FloatingTerm\n--\nbtop'
         touch "$out"

@@ -1,16 +1,13 @@
 {
   enabled,
-  lib,
+  withoutApp,
   pkgs,
 }:
 let
-  inherit (enabled.config) apps;
   home = enabled.config.home-manager.users.alice;
-  without =
-    app:
-    (enabled.extendModules { modules = [ { apps.${app} = false; } ]; }).config.home-manager.users.alice;
+  without = app: (withoutApp app).home-manager.users.alice;
 in
-lib.optionalAttrs (apps ? atuin && apps ? opencode) {
+{
   atuin-mcp =
     let
       servers = user: user.programs.opencode.settings.mcp.servers;
@@ -22,10 +19,10 @@ lib.optionalAttrs (apps ? atuin && apps ? opencode) {
         "mcp"
       ];
     assert standalone.programs.opencode.enable;
+    assert (servers standalone).context7.type == "remote";
     assert !(servers standalone ? atuin);
     pkgs.emptyFile;
-}
-// lib.optionalAttrs (apps ? stark && apps ? television) {
+
   stark-television =
     let
       channel = user: user.xdg.configFile ? "television/cable/nixos-generations.toml";

@@ -96,9 +96,6 @@ in
   noctalia-config = config.system.build.noctaliaCheck;
   noctalia-enabled = enabled.config.system.build.noctaliaCheck;
   noctalia-unknown = import ./apps/noctalia.nix { inherit config pkgs; };
-}
-// import ./apps/integrations.nix { inherit enabled lib pkgs; }
-// lib.optionalAttrs (config.apps ? chatgpt) {
   agent-instructions = import ./agents/instructions.nix {
     inherit
       home
@@ -107,6 +104,7 @@ in
       ;
   };
 }
+// import ./apps/integrations.nix { inherit enabled withoutApp pkgs; }
 // import ./apps/themes.nix {
   inherit (enabled) config;
   disabled = config;
@@ -122,6 +120,7 @@ in
     ;
 }
 // import ./apps/desktop.nix {
+  withoutLocalSend = withoutApp "localsend";
   inherit
     enabled
     config
