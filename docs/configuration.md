@@ -74,8 +74,10 @@ lists saved data left behind under `/persist`.
 > — Tony Stark, *Iron Man* (2008)
 
 For one machine, set your [name and email](installation.md#save-a-new-host)
-with `git config --global`. Keep `include.path = stark` in
-`~/.config/git/config` to load the shared defaults alongside your settings.
+with `git config --global`. Home Manager owns the shared defaults in
+`$XDG_CONFIG_HOME/git/stark`. Your writable `git/config` in the same XDG
+config folder includes them with `include.path = stark`. Stark creates
+that file only if it’s missing.
 
 ### Share an identity across hosts
 
