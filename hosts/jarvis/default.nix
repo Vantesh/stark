@@ -7,6 +7,7 @@
     profiles.storage
     profiles.desktop
     profiles.personal
+    profiles.secrets
     profiles.agents
   ];
 

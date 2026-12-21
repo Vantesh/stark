@@ -12,6 +12,7 @@
     ../modules/system/nix.nix
     ../modules/system/power.nix
     ../modules/system/preservation.nix
+    ../modules/system/secrets.nix
     ../modules/system/ssh.nix
     ../modules/system/sudo.nix
     ../modules/system/warp.nix

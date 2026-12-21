@@ -18,6 +18,7 @@ hosts/jarvis/default.nix
 │   └── Shell
 ├── Storage
 ├── Personal identity
+├── Secrets
 └── Agents
 ```
 
@@ -127,6 +128,7 @@ but losing the drive also loses its snapshots.
 | Area | Source |
 | --- | --- |
 | Machines, hardware and overrides | [hosts/](hosts/) |
+| Encrypted secrets and public recipients | [secrets/](secrets/) |
 | Feature selection | [profiles/](profiles/) |
 | Applications and agent workspaces | [modules/apps/](modules/apps/) · [modules/agents/](modules/agents/) |
 | Desktop session, audio and fonts | [modules/desktop/](modules/desktop/) |

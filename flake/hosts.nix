@@ -21,6 +21,7 @@ let
           shell
           agents
           personal
+          secrets
           storage
           ;
         desktop.imports = [

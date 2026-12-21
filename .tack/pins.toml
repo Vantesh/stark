@@ -110,3 +110,8 @@ url = "https://github.com/fxrdhan/lez/releases/download/{tag}/lez_x86_64-unknown
 type = "fixed"
 tag = "v{version}"
 unpack = "file"
+
+[inputs.core.nix-secrets]
+url = "gh:unnamed-systems/nix-secrets"
+tag = "v{version}"
+type = "fetch"

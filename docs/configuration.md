@@ -50,6 +50,7 @@ the others in `imports`:
 | [`profiles.desktop`](../profiles/desktop.nix) | A graphical session, including the shell |
 | [`profiles.agents`](../profiles/agents.nix) | Agent tools and [workspaces](storage.md#agent-workspaces-and-caches) |
 | [`profiles.personal`](../profiles/personal.nix) | A shared login and signing identity |
+| [`profiles.secrets`](../modules/system/secrets.nix) | [Encrypted secrets](secrets.md) for the configured user |
 | [`profiles.storage`](../profiles/storage.nix) | The [encrypted layout and persistence policy](storage.md) used by the installer |
 
 For a new host with a custom disk layout, omit `profiles.storage`, define

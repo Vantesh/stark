@@ -104,6 +104,9 @@ lsblk -o NAME,PATH,MODEL,SERIAL,SIZE,FSTYPE,UUID,MOUNTPOINTS
 If your host enables Secure Boot, [create or restore signing keys](secure-boot.md#create-or-restore-signing-keys)
 **before the first rebuild**.
 
+If your host uses `profiles.secrets`, [restore its private age key](secrets.md#restore-the-private-age-key)
+before the first `stark switch`.
+
 ### Save a new host
 
 The new host is staged in the installed checkout. Unless you configured a

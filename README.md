@@ -48,6 +48,7 @@ existing users and disk layout.
 - [Storage and persistence](docs/storage.md) — what survives a reboot and how to keep app data
 - [Maintenance](docs/maintenance.md) — rebuilds, updates, generations and logs
 - [Secure Boot](docs/secure-boot.md) — signing keys and TPM unlock
+- [Secrets](docs/secrets.md) — how a host gets its secrets and where to restore its age key
 - [Recovery](docs/recovery.md) — boot a working system or restore files
 
 ## Contributing

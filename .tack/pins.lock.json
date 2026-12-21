@@ -16,6 +16,7 @@
     "mise": "https://github.com/jdx/mise/releases/download/{tag}/mise-{tag}-linux-x64-musl.tar.gz",
     "modern-glass": "github:Demetter/ModernGlass",
     "nix-index-database": "github:nix-community/nix-index-database",
+    "nix-secrets": "github:unnamed-systems/nix-secrets",
     "nixos-hardware": "github:NixOS/nixos-hardware",
     "nixpkgs": "https://channels.nixos.org/nixos-unstable/nixexprs.tar.zst",
     "noctaliaTemplates": "github:noctalia-dev/community-templates",
@@ -186,6 +187,21 @@
     "narHash": "sha256-hhm/mu8BU4J3NYffSz8I7B/NChaKE8M5kbU0f/xFMGY=",
     "lastModified": 1797180189,
     "public": true
+  },
+  "nix-secrets": {
+    "type": "github",
+    "owner": "unnamed-systems",
+    "repo": "nix-secrets",
+    "rev": "7f59b79da8cba39b8b61d0e96d222ad1d721924d",
+    "narHash": "sha256-SNC/EQEOoc4WZL8T+H1Gam3t5uKOcoFQZtNUN6p5hNQ=",
+    "lastModified": 1797669279,
+    "archive": {
+      "hash": "sha256-MsT/2VPBF6YaR/Ztt4xiv65d4iafgDIvxm+v+vxX0kc=",
+      "outHash": "sha256-hdLU0BdFwHrakrUbuPc+/++bN0hTU3GvybLDYCBlZfc="
+    },
+    "public": true,
+    "tag": "v0.13.0",
+    "version": "0.13.0"
   },
   "nixos-hardware": {
     "type": "github",
