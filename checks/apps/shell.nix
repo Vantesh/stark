@@ -28,15 +28,19 @@ in
   '';
 }
 // lib.optionalAttrs (apps ? rbw) {
-  rbw-agent = pkgs.runCommand "rbw-agent" { } ''
-    ${setup home}
-    (SSH_AUTH_SOCK=/forwarded; source session; test "$SSH_AUTH_SOCK" = /forwarded)
-    source session
-    test "$SSH_AUTH_SOCK" = "$XDG_RUNTIME_DIR/rbw/ssh-agent-socket"
-    touch "$out"
-  '';
-}
-// lib.optionalAttrs (apps ? atuin && apps ? television) {
+  rbw-agent =
+    assert lib.all (dir: builtins.elem "${dir}/rbw" home.persist.directories) [
+      home.xdg.configHome
+      home.xdg.dataHome
+    ];
+    pkgs.runCommand "rbw-agent" { } ''
+      ${setup home}
+      (SSH_AUTH_SOCK=/forwarded; source session; test "$SSH_AUTH_SOCK" = /forwarded)
+      source session
+      test "$SSH_AUTH_SOCK" = "$XDG_RUNTIME_DIR/rbw/ssh-agent-socket"
+      touch "$out"
+    '';
+
   atuin-television =
     pkgs.runCommand "atuin-television"
       {
