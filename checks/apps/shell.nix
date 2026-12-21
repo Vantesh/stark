@@ -15,7 +15,12 @@ let
     localize ${user.home.sessionVariablesPackage}/etc/profile.d/hm-session-vars.sh > session
     localize ${user.home.file.".bashrc".source} > .bashrc
   '';
-  inherit (host.config) apps;
+  setupAtuin = ''
+    ${setup home}
+    source session
+    mkdir -p "$XDG_CONFIG_HOME/atuin"
+    localize ${config."atuin/config.toml".source} > "$XDG_CONFIG_HOME/atuin/config.toml"
+  '';
 in
 {
   shell = pkgs.runCommand "shell-history" { } ''
@@ -26,8 +31,7 @@ in
     grep -Fx shell-probe .local/state/bash/history
     touch "$out"
   '';
-}
-// lib.optionalAttrs (apps ? rbw) {
+
   rbw-agent =
     assert lib.all (dir: builtins.elem "${dir}/rbw" home.persist.directories) [
       home.xdg.configHome
@@ -41,6 +45,28 @@ in
       touch "$out"
     '';
 
+  atuin-state =
+    assert builtins.elem "/home/alice/.local/share/atuin" home.persist.directories;
+    pkgs.runCommand "atuin-state" { nativeBuildInputs = [ home.programs.atuin.package ]; } ''
+      ${setupAtuin}
+      export ATUIN_DAEMON__ENABLED=false ATUIN_AUTO_SYNC=false
+      export ATUIN_SESSION="$(atuin uuid)"
+      test "$(atuin config get enter_accept --resolved)" = true
+      test "$(atuin config get key_path --resolved)" = "$HOME/.local/share/atuin/key"
+      test "$(atuin config get logs.dir --resolved)" = "$HOME/.local/state/atuin"
+      atuin history start -- 'cd repo && nix build' > accepted
+      test -s accepted
+      test "$(stat -c %a .local/share/atuin/history.db)" = 600
+      atuin history start -- 'rbw get probe' > rejected
+      atuin history start -- "fish -c 'rbw get probe'" >> rejected
+      test ! -s rejected
+      atuin config get security.sensitive_files --resolved | tr '[], ' '\n' > protected
+      for pattern in 'auth.json' 'npm/npmrc' 'rbw/*.json' 'atuin/meta.db*' '$ATUIN_HOME/*'; do
+        grep -Fx "$pattern" protected
+      done
+      touch "$out"
+    '';
+
   atuin-television =
     pkgs.runCommand "atuin-television"
       {
@@ -50,10 +76,7 @@ in
         ];
       }
       ''
-        ${setup home}
-        source session
-        mkdir -p "$ATUIN_CONFIG_DIR"
-        localize ${config."atuin/config.toml".source} > "$ATUIN_CONFIG_DIR/config.toml"
+        ${setupAtuin}
         ${pkgs.bashInteractive}/bin/bash -ic 'bind -X; bind -s; bind -p' > bash-keys
         grep -Fx '"\e[A": history-search-backward' bash-keys
         grep -Fx '"\e[B": history-search-forward' bash-keys
@@ -66,7 +89,7 @@ in
         ' bash-keys || { echo "Ctrl-R does not invoke Atuin search"; cat bash-keys; exit 1; }
 
         fish --no-config -ic '
-          set fish_complete_path $HOME/.config/fish/completions $HOME/.local/share/fish/generated_completions
+          set fish_complete_path $XDG_CONFIG_HOME/fish/completions $XDG_DATA_HOME/fish/generated_completions
           source ${config."fish/config.fish".source}
           bind up
           bind down

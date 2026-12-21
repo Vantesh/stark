@@ -24,11 +24,11 @@
         enable = true;
         settings = {
           bind_up_arrow = false;
+          enter_accept = true;
           search_mode = "daemon-fuzzy";
           style = "auto";
           inline_height = 25;
           show_help = false;
-          enter_accept = true;
           keys.scroll_exits = false;
           search.filters = [
             "global"
@@ -38,19 +38,33 @@
             "host"
           ];
 
-          security.redact_patterns = credentials;
+          security = {
+            redact_patterns = credentials;
+            # Atuin matches command text before shell variables expand.
+            sensitive_files = [
+              "auth.json"
+              "npm/npmrc"
+              "$NPM_CONFIG_USERCONFIG"
+              "rbw/*.json"
+              "atuin/meta.db*"
+              "atuin/session"
+              "atuin/key"
+              "$ATUIN_HOME/*"
+              "$ATUIN_DATA_DIR/*"
+            ];
+          };
           history_filter = credentials ++ [
             ''(?i)\b\w*(key|token|secret|password|passwd|passphrase|credential|auth|bw_session)\w*\s*=''
             # Literal passwords can also be piped to commands that read stdin.
-            ''(^|[\s/;|&()])(echo|printf)\s''
-            ''(^|[\s/;|&()])(rbw|sshpass|ssh-add|ssh-keygen|op\s+read|atuin\s+(account\s+)?(key|login|register))($|[\s;|&()<>])''
+            ''(^|[\s/;|&()"'])(echo|printf)\s''
+            ''(^|[\s/;|&()"'])(rbw|sshpass|ssh-add|ssh-keygen|op\s+read|atuin\s+(account\s+)?(key|login|register))($|[\s;|&()<>"'])''
 
             # Keep useful pipelines and compound commands such as cd repo && nix build.
             ''^(sudo\s+)?((/usr)?/bin/)?(l|ll|la|ls|lsblk|tree|fastfetch)(\s+[^;&|<>()\n]*)?;?\s*$''
             ''^(cd|history)(\s+[^;&|<>()\n]*)?;?\s*$''
             ''^history\s*\|\s*(head|tail)\s*$''
             ''^(which|whereis|type|command -v|man|sleep|date)\s+[^;&|<>()\n]*$''
-            ''^(pwd|help|clear|env|date|true|false|uptime|whoami|hostname|btop|htop|top|opencode|codex|mise|stark|tv(\s+\w[\w-]*)?)\s*;?\s*$''
+            ''^(pwd|help|clear|env|date|true|false|uptime|whoami|hostname|btop|htop|top|opencode|mise|stark|tv(\s+\w[\w-]*)?)\s*;?\s*$''
             ''^(git\s+(status(\s+-[sb]+)?|diff|log)|atuin\s+(sync|status|stats))\s*;?\s*$''
             ''^(printenv|set|alias|umask)(\s|$)''
             ''^(unalias|source|\.) ''
