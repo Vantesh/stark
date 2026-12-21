@@ -51,7 +51,7 @@
             pkgs.actionlint
             pkgs.gitleaks
             pkgs.lychee
-            (import ./tack.nix { inherit pkgs; })
+            pkgs.tack
           ];
       };
       formatter = pkgs.nixfmt-tree.override {

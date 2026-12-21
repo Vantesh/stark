@@ -55,7 +55,8 @@ cd "$NH_OS_FLAKE" && git pull --ff-only origin main
 ## Refresh pins locally
 
 Commit or stash changes under `.tack/` first. List pins and groups with
-`stark list pins`.
+`stark list pins`. With the [secrets profile](secrets.md), Tack reads the
+GitHub token from Nix. Otherwise, set `GH_TOKEN` for authenticated updates.
 
 | Update | Command |
 | --- | --- |

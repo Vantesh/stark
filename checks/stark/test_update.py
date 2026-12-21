@@ -88,8 +88,8 @@ def test_failed_update_check_stops_without_activation(worktree, tmp_path, monkey
     for name, script in {
         "nix": """
             if [ "$1" = flake ] && [ "$2" = check ]; then exit 7; fi
-            if [ "$1" != shell ] || [ "$2" != -f ] || [ "$4" != -c ]; then exit 2; fi
-            shift 4
+            if [ "$1 $2 $3" != "shell -f ./.tack" ] || [ "$5" != -c ]; then exit 2; fi
+            shift 5
             exec "$@"
         """,
         "tack": """

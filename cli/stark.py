@@ -87,8 +87,9 @@ def update_pins(names: list[str], exclude: list[str]) -> None:
         sys.exit("Commit or stash changes in .tack/ before updating.")
     log("Updating Tack pins…")
     flags = [f"--exclude={name}" for name in exclude]
+    tack = "nixpkgs.legacyPackages.x86_64-linux.tack"
     subprocess.run(
-        ["nix", "shell", "-f", "./flake/tack.nix", "-c", "tack", "update", *flags, *names],
+        ["nix", "shell", "-f", "./.tack", tack, "-c", "tack", "update", *flags, *names],
         check=True,
     )
     changes = subprocess.check_output(
