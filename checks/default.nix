@@ -54,6 +54,7 @@ let
     desktop
     { services.cloudflare-warp.enable = true; }
   ];
+  withoutApp = app: (enabled.extendModules { modules = [ { apps.${app} = false; } ]; }).config;
   inherit (host) config;
   home = config.home-manager.users.alice;
   unregistered = builtins.attrNames (
@@ -109,6 +110,7 @@ in
 // import ./apps/themes.nix {
   inherit (enabled) config;
   disabled = config;
+  withoutBrave = withoutApp "brave";
   inherit pkgs lib;
 }
 // import ./apps/shell.nix {

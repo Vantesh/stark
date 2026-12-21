@@ -40,7 +40,6 @@ in
           "${config.xdg.dataHome}/gvfs-metadata"
         ];
         programs.noctalia.settings.theme.templates.builtin_ids = lib.mkAfter [ "luciole" ];
-        noctaliaOutputs = [ "${config.xdg.configHome}/luciole/colors.toml" ];
         desktop.bindings."Super+E" = {
           command = "luciole";
           description = "Open file manager";

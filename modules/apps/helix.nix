@@ -115,7 +115,6 @@ in
         "text/x-sed"
         "text/x-shellscript"
       ] (_: "Helix.desktop");
-      noctaliaOutputs = [ "${config.xdg.configHome}/helix/themes/noctalia.toml" ];
 
       programs = {
         kitty.keybindings."kitty_mod+alt+h" =

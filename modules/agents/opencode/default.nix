@@ -56,7 +56,9 @@
         name = "matugen";
         mode = "system";
       };
-      programs.noctalia.settings.theme.templates.community_ids = [ "opencode" ];
-      noctaliaOutputs = [ "${config.xdg.configHome}/opencode/themes/matugen.json" ];
+      programs.noctalia.settings.theme.templates.user.opencode = {
+        input_path = "${pins.noctaliaTemplates}/opencode/opencode.json";
+        output_path = "$XDG_CONFIG_HOME/opencode/themes/matugen.json";
+      };
     };
 }

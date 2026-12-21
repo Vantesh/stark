@@ -6,6 +6,11 @@
       pkgs,
       ...
     }:
+    let
+      colors = ''
+        @import url("noctalia.css");
+      '';
+    in
     {
       persist.directories = [
         "${config.xdg.configHome}/dconf"
@@ -18,23 +23,19 @@
         name = lib.mkDefault "Colloid-dark-cursors";
         size = lib.mkDefault 24;
         dotIcons.enable = false;
+        gtk.enable = true;
       };
 
+      # Noctalia selects the light or dark variant and writes noctalia.css.
+      home.packages = [ pkgs.adw-gtk3 ];
       gtk = {
         enable = true;
-        cursorTheme = lib.mkDefault {
-          inherit (config.home.pointerCursor) name;
-          inherit (config.home.pointerCursor.gtk) size;
-        };
-        theme = {
-          name = "adw-gtk3";
-          package = pkgs.adw-gtk3;
-        };
+        gtk3.extraCss = colors;
+        gtk4.extraCss = colors;
         iconTheme = {
           name = "Colloid-Dark";
           package = pkgs.colloid-icon-theme;
         };
-        colorScheme = "dark";
       };
     };
 }

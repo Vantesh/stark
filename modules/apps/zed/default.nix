@@ -1,3 +1,4 @@
+{ pins, ... }:
 let
   inherit (import ../../desktop/hyprland/floating.nix) centeredFloat;
 in
@@ -24,9 +25,9 @@ in
           enable = true;
           extensions = [ "nix" ];
           userSettings = lib.recursiveUpdate (lib.importJSON ./settings.json) {
-            ui_font_family = lib.mkIf (sansSerif != [ ]) (builtins.head sansSerif);
-            buffer_font_family = lib.mkIf (monospace != [ ]) (builtins.head monospace);
-            markdown_preview.code_font_family = lib.mkIf (monospace != [ ]) (builtins.head monospace);
+            ui_font_family = builtins.head sansSerif;
+            buffer_font_family = builtins.head monospace;
+            markdown_preview.code_font_family = builtins.head monospace;
             lsp.lua-language-server.settings.Lua.workspace.library = [
               "${osConfig.programs.hyprland.package}/share/hypr/stubs"
             ];
@@ -37,7 +38,10 @@ in
           lib.mkIf config.programs.television.enable
             [ "code" ];
         kitty.keybindings."kitty_mod+j" = "launch --type=background --cwd=current ${editor} .";
-        noctalia.settings.theme.templates.community_ids = lib.mkAfter [ "zed" ];
+        noctalia.settings.theme.templates.user.zed = {
+          input_path = "${pins.noctaliaTemplates}/zed/zed.json";
+          output_path = "$XDG_CONFIG_HOME/zed/themes/noctalia.json";
+        };
       };
       home.sessionVariables.VISUAL = "${editor} --wait";
       xdg.mimeApps.defaultApplications = lib.genAttrs [
@@ -66,6 +70,5 @@ in
           title = "^(Zed — Settings)";
         } "0.7" "0.7")
       ];
-      noctaliaOutputs = [ "${config.xdg.configHome}/zed/themes/noctalia.json" ];
     };
 }
