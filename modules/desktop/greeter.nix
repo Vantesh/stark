@@ -30,7 +30,14 @@
               scheme_selector_position = "hidden";
             };
             cursor.size = cursor.size;
-            keyboard.layout = "us";
+            keyboard = {
+              inherit (config.services.xserver.xkb)
+                layout
+                variant
+                model
+                options
+                ;
+            };
             session.default = "hyprland-uwsm";
           };
         };

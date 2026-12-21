@@ -10,10 +10,8 @@
           margin_edge = 5;
           margin_opposite_edge = 3;
           margin_ends = 6;
-          thickness = 34;
           font_weight = 400;
           padding = 6;
-          radius = 12;
           concave_edge_corners = false;
           background_opacity = 0.85;
           capsule = true;

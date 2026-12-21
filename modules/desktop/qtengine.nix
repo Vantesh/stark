@@ -2,7 +2,6 @@
   flake.modules.homeManager.desktop =
     {
       config,
-      lib,
       pkgs,
       ...
     }:
@@ -23,14 +22,14 @@
           iconTheme = "Colloid-Dark";
           style = "Darkly";
           font = {
+            family = builtins.head sansSerif;
             weight = 400;
-          }
-          // lib.optionalAttrs (sansSerif != [ ]) { family = builtins.head sansSerif; };
+          };
           fontFixed = {
+            family = builtins.head monospace;
             size = 12;
             weight = 400;
-          }
-          // lib.optionalAttrs (monospace != [ ]) { family = builtins.head monospace; };
+          };
         };
         misc.singleClickActivate = false;
       };

@@ -2,14 +2,8 @@ let
   inherit (import ./hyprland/floating.nix) centeredFloat;
 in
 {
-  flake.modules.homeManager.desktop = { config, ... }: {
+  flake.modules.homeManager.desktop = {
     xdg.terminal-exec.enable = true;
-    assertions = [
-      {
-        assertion = (config.xdg.terminal-exec.settings.default or [ ]) != [ ];
-        message = "Select a default terminal for the desktop with xdg.terminal-exec.settings.default.";
-      }
-    ];
     desktop.bindings."Super+Shift+Return" = {
       command = "xdg-terminal-exec --app-id=stark.FloatingTerm --title=FloatingTerm";
       description = "Open floating terminal";

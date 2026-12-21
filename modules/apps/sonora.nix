@@ -32,7 +32,7 @@
       programs.sonora = {
         enable = true;
         settings = {
-          general.font = lib.mkIf (sansSerif != [ ]) (builtins.head sansSerif);
+          general.font = builtins.head sansSerif;
           appearance = {
             theme = "noctalia";
             adaptive_theme = false;

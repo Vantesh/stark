@@ -38,7 +38,6 @@ in
   flake.modules.homeManager.desktop =
     {
       config,
-      lib,
       pkgs,
       ...
     }:
@@ -57,7 +56,7 @@ in
         emoji = [ emojiFamily ];
       };
 
-      gtk.font = lib.mkIf (sansSerif != [ ]) {
+      gtk.font = {
         name = builtins.head sansSerif;
         size = 11;
       };
