@@ -20,10 +20,9 @@ for _, options in ipairs(layout.placementRules) do
   placement_rules[#placement_rules + 1] = hl.workspace_rule(options)
 end
 
-local music_rule
 if music then
   layout.musicRule.enabled = dual_display
-  music_rule = hl.window_rule(layout.musicRule)
+  placement_rules[#placement_rules + 1] = hl.window_rule(layout.musicRule)
 end
 
 local function update_rules(connected)
@@ -33,10 +32,6 @@ local function update_rules(connected)
 
   for _, rule in ipairs(placement_rules) do
     rule:set_enabled(connected)
-  end
-
-  if music_rule then
-    music_rule:set_enabled(connected)
   end
 end
 
@@ -50,9 +45,10 @@ end
 
 local function move_workspaces(primary, secondary)
   for _, workspace in ipairs(hl.get_workspaces() or {}) do
-    if workspace.id and workspace.id >= PRIMARY_WORKSPACE and workspace.id <= SECONDARY_WORKSPACE
-      and (workspace.monitor == primary or workspace.monitor == secondary) then
-      local target = workspace.id == SECONDARY_WORKSPACE and secondary or primary
+    local id = workspace.id
+    local managed = id and id >= PRIMARY_WORKSPACE and id <= SECONDARY_WORKSPACE
+    if managed and (workspace.monitor == primary or workspace.monitor == secondary) then
+      local target = id == SECONDARY_WORKSPACE and secondary or primary
 
       if workspace.monitor ~= target then
         hl.dispatch(hl.dsp.workspace.move({

@@ -2,6 +2,7 @@
   flake.modules.homeManager.qbittorrent =
     { config, pkgs, ... }:
     let
+      inherit (import ../desktop/hyprland/floating.nix) size;
       class = "^(org\\.qbittorrent\\.qBittorrent)$";
     in
     {
@@ -26,10 +27,7 @@
             inherit class;
             title = "^(qBittorrent.*)$";
           };
-          size = [
-            "monitor_w*0.7"
-            "monitor_h*0.7"
-          ];
+          size = size "0.7" "0.7";
         }
         {
           name = "qbittorrent-preview";
@@ -37,10 +35,7 @@
             inherit class;
             title = "^(Preview selection)$";
           };
-          size = [
-            "monitor_w*0.4"
-            "monitor_h*0.9"
-          ];
+          size = size "0.4" "0.9";
         }
       ];
     };

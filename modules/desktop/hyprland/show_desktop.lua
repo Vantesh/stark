@@ -19,23 +19,26 @@ local function reveal(windows)
     end
 end
 
-local function restore(monitor, restore_focus)
-    local state = monitor and states[monitor.name]
+local function restore(name, restore_focus)
+    local state = states[name]
     if not state then return end
-    states[monitor.name] = nil
+    states[name] = nil
     state.redirect:set_enabled(false)
-    -- Close the shield while windows still reject focus, then restore explicitly.
-    if M.is_desktop_workspace(monitor.active_special_workspace) then
-        monitor:set_special_workspace(nil)
+    -- On unplug Hyprland can move the shield to a surviving output.
+    for _, output in ipairs(hl.get_monitors()) do
+        local shield = output.active_special_workspace
+        if shield and shield.addressable_name == SPECIAL_PREFIX .. name then
+            output:set_special_workspace(nil)
+        end
     end
     reveal(state.windows)
     if restore_focus and state.focus and state.focus.mapped
-        and state.focus.workspace == monitor.active_workspace then
+        and state.focus.workspace == hl.get_active_workspace() then
         hl.dispatch(hl.dsp.focus({ window = state.focus }))
     end
 end
 
-local function restore_all(restore_focus)
+local function restore_all()
     local monitor = hl.get_active_monitor()
     local focus
     for _, window in ipairs(hl.get_windows({ tag = FOCUS_TAG })) do
@@ -50,7 +53,7 @@ local function restore_all(restore_focus)
     end
     -- Tags survive config reloads, unlike Lua references. Always reveal them.
     reveal(hl.get_windows({ tag = HIDDEN_TAG }))
-    if restore_focus and focus and focus.mapped then
+    if focus and focus.mapped then
         hl.dispatch(hl.dsp.focus({ window = focus }))
     end
 end
@@ -60,7 +63,7 @@ function M.toggle()
     local workspace = monitor and monitor.active_workspace
     if not monitor or not workspace then return end
     if states[monitor.name] then
-        restore(monitor, true)
+        restore(monitor.name, true)
         return
     end
     -- Do not replace an application's special workspace or permit click-through.
@@ -102,7 +105,7 @@ function M.toggle()
         end
     end)
     if not ok then
-        restore(monitor, true)
+        restore(monitor.name, true)
         error(reason)
     end
 end
@@ -110,18 +113,36 @@ end
 hl.on("workspace.active", function(workspace)
     local monitor = workspace and workspace.monitor
     local state = monitor and states[monitor.name]
-    if state and workspace ~= state.workspace then restore(monitor, false) end
+    if state and workspace ~= state.workspace then restore(monitor.name, false) end
 end)
 hl.on("workspace.special_active", function(workspace, monitor)
     if monitor and states[monitor.name] and not M.is_desktop_workspace(workspace) then
-        restore(monitor, false)
+        restore(monitor.name, false)
     end
 end)
 hl.on("window.open", function(window)
-    restore(window and window.monitor, false)
+    if window.monitor then restore(window.monitor.name, false) end
 end)
-hl.on("monitor.removed", function() restore_all(false) end)
-hl.on("config.unload", function() restore_all(true) end)
-hl.on("config.reloaded", function() restore_all(true) end)
+hl.on("workspace.move_to_monitor", function(workspace, target)
+    for name, state in pairs(states) do
+        if workspace == state.workspace and name ~= target.name then restore(name, false) end
+    end
+end)
+hl.on("window.move_to_workspace", function(window, target)
+    for name, state in pairs(states) do
+        if target == state.workspace then
+            restore(name, false)
+        else
+            for _, hidden in ipairs(state.windows) do
+                if hidden == window then restore(name, false); break end
+            end
+        end
+    end
+end)
+hl.on("monitor.removed", function(monitor)
+    restore(monitor.name, false)
+end)
+hl.on("config.unload", restore_all)
+hl.on("config.reloaded", restore_all)
 
 return M
