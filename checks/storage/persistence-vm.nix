@@ -24,7 +24,7 @@ let
   };
   device = "/dev/pool/root";
   swap = "/dev/pool/swap";
-  agents = "/home/alice/.local/share/agents";
+
   direnv = lib.getExe pkgs.direnv;
   git = lib.getExe pkgs.git;
   fs = name: {
@@ -61,7 +61,7 @@ let
             (import ../../modules/apps/direnv.nix).flake.modules.homeManager.shell
             (import ../../modules/apps/git).flake.modules.homeManager.home
             (import ../../modules/apps/fish { inherit pins; }).flake.modules.homeManager.shell
-            (import ../../modules/agents/workspace.nix).flake.modules.homeManager.agents
+            (import ../../modules/agents/opencode { inherit pins; }).flake.modules.homeManager.opencode
           ];
           xdg.enable = true;
           home.stateVersion = lib.trivial.release;
@@ -235,7 +235,7 @@ pkgs.testers.runNixOSTest {
             test "$(stat -c %u:%g /home/alice/container-layer)" = 42:42
             grep -qx layer /home/alice/container-layer
           '
-          test ${agents} -ef /persist${agents}
+            runuser -u alice -- test -x /home/alice/.config/opencode/skills/task-management/tasks
           test "$(stat -c %u:%g:%a /var/tmp)" = 0:0:1777
           test -f /var/tmp/{marker}
           test -f /var/log/{marker}
@@ -304,7 +304,7 @@ pkgs.testers.runNixOSTest {
     client.wait_until_succeeds("grep -Fx 'watcher:x:12345:' /persist/etc/group", timeout=30)
     client.succeed(f"sha256sum -c /home/alice/secret.sha256 < /persist/{key}")
     client.succeed("echo First-fixture42 | pamtester login alice authenticate")
-    client.succeed("runuser -u alice -- touch ${agents}/job")
+      client.succeed("runuser -u alice -- touch /home/alice/.local/share/opencode/session-marker /home/alice/.local/state/opencode/history-marker")
     # passwd must save synchronously, even without the account watcher.
     client.succeed("systemctl stop save-accounts.path save-accounts.service")
     client.succeed("printf 'First-fixture42\\nSecond-fixture73\\nSecond-fixture73\\n' | runuser -u alice -- passwd")
@@ -388,7 +388,7 @@ pkgs.testers.runNixOSTest {
         current.fail("echo First-fixture42 | pamtester login alice authenticate")
         current.succeed(f"sha256sum -c /home/alice/secret.sha256 < /{key}")
         current.succeed("grep synthetic /var/lib/sbctl/keys/db/db.key")
-        current.succeed("test -f ${agents}/job")
+          current.succeed("test -f /home/alice/.local/share/opencode/session-marker && test -f /home/alice/.local/state/opencode/history-marker")
     client.succeed("""
       set -eu
       systemctl stop save-accounts.path save-accounts.service

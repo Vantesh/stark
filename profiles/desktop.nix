@@ -38,5 +38,7 @@ in
     ../modules/desktop/qtengine.nix
   ];
 
-  flake.modules.nixos.desktop = import ./apps.nix homeManager "desktop" (builtins.attrNames apps);
+  flake.modules.nixos.desktop = import ./apps.nix homeManager [ homeManager.desktop ] (
+    builtins.attrNames apps
+  );
 }

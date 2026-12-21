@@ -164,7 +164,8 @@ def show(name: str, plan: Plan, selected: Task | None = None, *, brief: bool = F
         state = label(selected)
     elif ready:
         focus = ready[0]
-        state = ("Resume" if "checkpoint" in focus else "Next") + " → " + label(focus)
+        action = "Resume" if "checkpoint" in focus else "Next"
+        state = f"{action} → {label(focus)}"
     elif pending:
         focus = next(iter(pending.values()))
         state = f"Blocked → {focus['blocked']}"
@@ -177,7 +178,8 @@ def show(name: str, plan: Plan, selected: Task | None = None, *, brief: bool = F
     if focus and not selected and not ready:
         print(label(focus))
     details(plan, focus)
-    for task in [selected] if selected else pending.values():
+    tasks = [selected] if selected else pending.values()
+    for task in tasks:
         if task is focus and not selected:
             continue
         if "blocked" in task:
@@ -207,15 +209,15 @@ def update(plan: Plan, task: Task, action: str, *notes: str):
         require("result" in task, "Task is not complete")
         plan.pop("result", None)
         plan.pop("completed_at", None)
-        affected = {task["id"]}
+        affected_ids = {task["id"]}
         reason = f"Recheck after #{task['id']}: {note}"
-        for t in plan["tasks"]:
-            if t is not task and not affected.intersection(t.get("depends_on", [])):
+        for candidate in plan["tasks"]:
+            if candidate is not task and affected_ids.isdisjoint(candidate.get("depends_on", [])):
                 continue
-            affected.add(t["id"])
-            if "result" in t:
-                t["checkpoint"] = f"{reason}. Previous result: {t.pop('result')}"
-                del t["completed_at"]
+            affected_ids.add(candidate["id"])
+            if "result" in candidate:
+                candidate["checkpoint"] = f"{reason}. Previous result: {candidate.pop('result')}"
+                del candidate["completed_at"]
         return
     require("result" not in task, "Reopen completed work first")
     if action == "block":

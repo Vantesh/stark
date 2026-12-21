@@ -1,7 +1,6 @@
 {
   "$declared": {
     "appleEmoji": "https://github.com/samuelngs/apple-emoji-ttf/releases/download/{tag}/AppleColorEmoji-Linux.ttf",
-    "context7": "github:upstash/context7",
     "dcp": "https://registry.npmjs.org/@tarquinen/opencode-dcp/-/{tag}",
     "disko": "github:nix-community/disko",
     "flake-parts": "github:hercules-ci/flake-parts",
@@ -33,19 +32,6 @@
     "unpack": "file",
     "tag": "macos-26-20260722-484daf4e",
     "version": "26-20260722"
-  },
-  "context7": {
-    "type": "github",
-    "owner": "upstash",
-    "repo": "context7",
-    "rev": "c06841ef69327d3007203e249266ce7597d96f79",
-    "narHash": "sha256-cn+FIVuD1yg/xPCouG61AFuKzcKVUrj9KEC9/XmdA0A=",
-    "lastModified": 1797600361,
-    "archive": {
-      "hash": "sha256-SPMqPeSfBchofjmfOTZinK+R9PxA8HVLqtIqWyUzVQc=",
-      "outHash": "sha256-hm8l4d4U13DLr2/qP4b8dIz3kf9NpAa2deGqJPOfI7A="
-    },
-    "public": true
   },
   "dcp": {
     "type": "fixed",

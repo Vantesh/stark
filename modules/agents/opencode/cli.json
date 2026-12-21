@@ -1,5 +1,4 @@
 {
-  "$schema": "https://opencode.ai/v2/cli.json",
   "animations": true,
   "session": {
     "sidebar": "auto",
@@ -7,7 +6,7 @@
     "verbosity": "high",
     "thinking": "show",
     "submit_scroll": "bottom",
-    "tps":true,
+    "tps": true,
     "markdown": "rendered",
     "grouping": "auto",
     "image_preview": true
@@ -18,7 +17,7 @@
     "indicators": "status",
     "scope": "cwd"
   },
- "diffs": { "source": "branch", "wrap": "word", "tree": true, "single": false, "view": "auto" },
+  "diffs": { "wrap": "word", "tree": true, "single": false, "view": "auto" },
   "attention": {
     "notifications": true,
     "sound": false,

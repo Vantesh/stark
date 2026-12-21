@@ -132,20 +132,6 @@ For builds that may exceed `/tmp` (4 GiB) or `/` (2 GiB), point `TMPDIR`
 at a private directory under `/var/tmp`. Cleanup removes idle files after
 30 days there and 3 days in `/tmp`. Only `/var/tmp` survives a reboot.
 
-### Agent workspaces and caches
-
-To give a tool the [agents profile’s](../profiles/agents.nix) workspace
-and a private scratch session, run [`agent-run <command>`](../modules/agents/workspace.nix).
-
-| Work | Location |
-| --- | --- |
-| Workspaces and assets to keep | `$AGENT_DATA_HOME` (`~/.local/share/agents`) |
-| Private state | `$AGENT_STATE_HOME` (`~/.local/state/agents`) |
-| Reusable builds | `$AGENT_BUILD_HOME` (`~/.cache/agents/builds`) |
-| Temporary files | `$TMPDIR` under `~/.cache/agents/scratch` |
-
-Scratch files expire after 14 idle days. Cleanup skips locked sessions.
-
 ### Nix builds
 
 Give a build its own `--out-link` in the project to keep it through garbage

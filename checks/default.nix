@@ -27,7 +27,6 @@ let
       profiles.desktop
       profiles.agents
       (import ../profiles/apps.nix {
-        base = { };
         probe = { config, ... }: {
           xdg.configFile."probe/settings".text = "managed";
           xdg.mimeApps.defaultApplications."application/x-stark-probe" = [ "probe.desktop" ];
@@ -38,7 +37,7 @@ let
           persist.directories = [ "${config.xdg.dataHome}/probe" ];
           persist.files = [ "${config.xdg.stateHome}/probe-token" ];
         };
-      } "base" [ "probe" ])
+      } [ ] [ "probe" ])
     ];
     home-manager.users.alice.xdg.dataHome = "/home/alice/.data";
   };
@@ -57,21 +56,20 @@ let
   withoutApp = app: (enabled.extendModules { modules = [ { apps.${app} = false; } ]; }).config;
   inherit (host) config;
   home = config.home-manager.users.alice;
+  profileModules = [
+    "home"
+    "desktop"
+    "shell"
+  ];
   unregistered = builtins.attrNames (
-    removeAttrs homeManager (
-      [
-        "home"
-        "desktop"
-        "shell"
-        "agents"
-      ]
-      ++ builtins.attrNames config.apps
-    )
+    removeAttrs homeManager (profileModules ++ builtins.attrNames config.apps)
   );
 in
 {
-  agent-launch = import ./agents/launch.nix { inherit pkgs host; };
-  agent-tasks = import ./agents/tasks.nix { inherit pkgs home; };
+  agent-tasks = import ./agents/tasks.nix {
+    inherit pkgs;
+    home = enabled.config.home-manager.users.alice;
+  };
   backups = import ./home/backups.nix { inherit pkgs home; };
   home-state = import ./home/state.nix {
     host = enabled;
@@ -98,7 +96,7 @@ in
   noctalia-unknown = import ./apps/noctalia.nix { inherit config pkgs; };
   agent-instructions = import ./agents/instructions.nix {
     inherit
-      home
+      withoutApp
       mkTestHost
       pkgs
       ;

@@ -68,6 +68,9 @@ Updates check changes without activating them. If the pins are unchanged
 and the clean checkout is already deployed, Stark skips the checks. Review `git diff` before
 [rebuilding](#rebuild).
 
+OpenCode downloads its plugins from the npm registry. Stark pins their
+versions, but first use and uncached updates need network access.
+
 ## Firmware updates
 
 For **Linux firmware and CPU microcode**, [update the Nixpkgs pin](#refresh-pins-locally),

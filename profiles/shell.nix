@@ -27,5 +27,7 @@ in
     ../modules/xdg.nix
   ];
 
-  flake.modules.nixos.shell = import ./apps.nix homeManager "shell" (builtins.attrNames apps);
+  flake.modules.nixos.shell = import ./apps.nix homeManager [ homeManager.shell ] (
+    builtins.attrNames apps
+  );
 }

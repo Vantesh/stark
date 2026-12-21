@@ -4,7 +4,7 @@ Use a lowercase, hyphenated plan name and a verifiable outcome for each task.
 Pass JSON on stdin:
 
 ```sh
-~/.agents/skills/task-management/tasks create quickstart <<'JSON'
+~/.config/opencode/skills/task-management/tasks create quickstart <<'JSON'
 {
   "goal": "Fix the quickstart",
   "done_when": "A new reader can follow the guide from a clean checkout",
@@ -19,5 +19,8 @@ JSON
 Use stable positive IDs and put prerequisites first. Add `files` to the
 plan or task when useful. Set `parallel: true` only for independent work.
 
-To revise the scope, edit `.tmp/tasks/PLAN.json` and validate with `show PLAN`.
-Preserve IDs, checkpoints and results. Use `update` for progress.
+Before revising scope, run `show PLAN`. Stop if validation fails or the path
+contains a symlink. For each affected task still marked complete, run
+`update PLAN ID reopen "reason"` to reopen it and its dependents.
+Edit `.tmp/tasks/PLAN.json`, preserving IDs, checkpoints and unaffected
+results. Run `show PLAN` again to validate the revision.

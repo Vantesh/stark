@@ -48,7 +48,7 @@ the others in `imports`:
 | --- | --- |
 | [`profiles.shell`](../profiles/shell.nix) | A command-line environment without a desktop |
 | [`profiles.desktop`](../profiles/desktop.nix) | A graphical session, including the shell |
-| [`profiles.agents`](../profiles/agents.nix) | Agent tools and [workspaces](storage.md#agent-workspaces-and-caches) |
+| [`profiles.agents`](../profiles/agents.nix) | OpenCode and its skills |
 | [`profiles.personal`](../profiles/personal.nix) | A shared login and signing identity |
 | [`profiles.secrets`](../modules/system/secrets.nix) | [Encrypted secrets](secrets.md) for the configured user |
 | [`profiles.storage`](../profiles/storage.nix) | The [encrypted layout and persistence policy](storage.md) used by the installer |
