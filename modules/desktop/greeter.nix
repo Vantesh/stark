@@ -1,4 +1,17 @@
 {
+  flake.modules.nixos.desktopPolicy = { config, lib, ... }: {
+    preservation.preserveAt."/persist".directories =
+      lib.optional config.services.displayManager.noctalia-greeter.enable
+        {
+          directory = "/var/lib/noctalia-greeter";
+          inherit (config.systemd.tmpfiles.settings."10-noctalia-greeter"."/var/lib/noctalia-greeter".d)
+            user
+            group
+            mode
+            ;
+        };
+  };
+
   flake.modules.nixos.desktop =
     { config, lib, ... }:
     let
@@ -7,16 +20,6 @@
     lib.mkMerge [
       { services.displayManager.noctalia-greeter.enable = lib.mkDefault true; }
       (lib.mkIf config.services.displayManager.noctalia-greeter.enable {
-        preservation.preserveAt."/persist".directories = [
-          {
-            directory = "/var/lib/noctalia-greeter";
-            inherit (config.systemd.tmpfiles.settings."10-noctalia-greeter"."/var/lib/noctalia-greeter".d)
-              user
-              group
-              mode
-              ;
-          }
-        ];
         services.displayManager.noctalia-greeter = {
           cursorTheme = {
             inherit (cursor) package name;

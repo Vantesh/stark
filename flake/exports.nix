@@ -1,9 +1,4 @@
-{
-  config,
-  lib,
-  pins,
-  ...
-}:
+{ config, lib, ... }:
 let
   inherit (config.flake.modules) homeManager nixos;
 in
@@ -21,7 +16,7 @@ in
         nixos.user
         nixos.shell
       ];
-      apps = lib.optionalAttrs (homeManager ? stark) { stark = lib.mkDefault false; };
+      apps.stark = lib.mkDefault false;
       home-manager.users.${config.stark.user} = {
         imports = [ homeManager.home ];
         home.stateVersion = lib.mkDefault config.system.stateVersion;
@@ -32,7 +27,6 @@ in
       key = "stark:public-desktop";
       imports = [
         config.flake.nixosModules.shell
-        pins.preservation.nixosModules.default
         nixos.desktop
       ];
     };

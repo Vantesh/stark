@@ -22,7 +22,7 @@
           ++ lib.optional wireless.iwd.enable (private "/var/lib/iwd");
       };
 
-    nixos.desktop = {
+    nixos.desktopPolicy = {
       preservation.preserveAt."/persist".directories = [
         {
           directory = "/var/lib/systemd/rfkill";

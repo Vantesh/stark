@@ -1,8 +1,13 @@
-{ inputs, pkgs }:
+{
+  inputs,
+  pins,
+  pkgs,
+}:
 let
   inherit (inputs) self home-manager nixpkgs;
   inherit (pkgs) lib;
   stateVersion = lib.trivial.release;
+  user = "alice-dev";
   # Only these exports promise to enable a matching Home Manager program.
   programs = [
     "fish"
@@ -37,9 +42,9 @@ let
     modules = [
       home-manager.nixosModules.home-manager
       {
-        users.users.alice.isNormalUser = true;
+        users.users.${user}.isNormalUser = true;
         home-manager.useGlobalPkgs = true;
-        system = { inherit stateVersion; };
+        system.stateVersion = lib.mkDefault stateVersion;
         boot.loader.grub.device = "/dev/vda";
         fileSystems."/" = {
           device = "/dev/vda1";
@@ -48,7 +53,7 @@ let
       }
     ];
   };
-  account = base.extendModules { modules = [ { stark.user = "alice"; } ]; };
+  account = base.extendModules { modules = [ { stark.user = user; } ]; };
   shell = account.extendModules { modules = [ self.nixosModules.shell ]; };
   desktop = account.extendModules {
     modules = [
@@ -56,29 +61,51 @@ let
       { nixpkgs.config.allowUnfree = true; }
     ];
   };
-  combined = desktop.extendModules { modules = [ self.nixosModules.shell ]; };
+  combined = desktop.extendModules {
+    modules = [
+      self.nixosModules.shell
+      pins.preservation.nixosModules.default
+      {
+        system.stateVersion = "25.11";
+        preservation = {
+          enable = true;
+          preserveAt."/state".directories = [
+            { directory = "/var/lib/probe"; }
+            {
+              directory = "/var/lib/early";
+              inInitrd = true;
+            }
+          ];
+        };
+      }
+    ];
+  };
+  external = combined.config;
+  sources = map (mount: mount.what);
+  mounts = sources external.systemd.mounts;
+  earlyMounts = sources external.boot.initrd.systemd.mounts;
+  activation = desktop.config.systemd.services."home-manager-alice\\x2ddev";
+  onLogin = desktop.extendModules { modules = [ { home-manager.startAsUserService = true; } ]; };
   hasCli =
-    host:
-    builtins.elem self.packages.${pkgs.stdenv.hostPlatform.system}.stark
-      host.config.home-manager.users.alice.home.packages;
+    host: lib.any (pkg: pkg.name == "stark") host.config.home-manager.users.${user}.home.packages;
   optedIn = shell.extendModules { modules = [ { apps.stark = true; } ]; };
   consumer =
     graphical: host:
     let
       inherit (host) config;
-      home = config.home-manager.users.alice;
-      logins = lib.filterAttrs (_: user: user.isNormalUser) config.users.users;
+      home = config.home-manager.users.${user};
+      settings = config.nix.settings;
+      baseSettings = base.config.nix.settings;
+      logins = lib.filterAttrs (_: login: login.isNormalUser) config.users.users;
     in
     assert home.programs.fish.enable && home.programs.git.enable;
     assert !(home.programs.git.settings ? user);
-    assert builtins.attrNames logins == [ "alice" ];
-    assert logins.alice.extraGroups == [ ];
+    assert builtins.attrNames logins == [ user ];
+    assert logins.${user}.shell == base.config.users.users.${user}.shell;
+    assert logins.${user}.extraGroups == [ ];
     assert !hasCli host;
-    assert
-      config.nix.settings.extra-substituters or [ ] == base.config.nix.settings.extra-substituters or [ ];
-    assert
-      config.nix.settings.extra-trusted-public-keys or [ ]
-      == base.config.nix.settings.extra-trusted-public-keys or [ ];
+    assert settings.extra-substituters or [ ] == baseSettings.extra-substituters or [ ];
+    assert settings.extra-trusted-public-keys or [ ] == baseSettings.extra-trusted-public-keys or [ ];
     assert config.security.sudo-rs.extraRules == base.config.security.sudo-rs.extraRules;
     assert config.programs.hyprland.enable == graphical;
     assert config.services.displayManager.noctalia-greeter.enable == graphical;
@@ -92,6 +119,19 @@ in
 assert lib.all (name: self.homeModules ? ${name}) programs;
 assert consumer false shell;
 assert consumer true desktop;
+assert lib.hasInfix "hl.monitor("
+  desktop.config.home-manager.users.${user}.xdg.configFile."hypr/hyprland.lua".text;
+assert !(desktop.options ? preservation);
+assert activation.serviceConfig ? ExecStart && activation.environment.GIO_USE_VFS == "local";
+assert !(desktop.config.systemd.services ? home-manager-alice-dev);
+assert
+  !lib.any (lib.hasPrefix "home-manager-") (builtins.attrNames onLogin.config.systemd.services);
+assert builtins.attrNames external.preservation.preserveAt == [ "/state" ];
+assert builtins.elem "/state/var/lib/probe" mounts;
+assert builtins.elem "/sysroot/state/var/lib/early" earlyMounts;
+assert !lib.any (lib.hasPrefix "/persist/") mounts;
+assert !lib.any (lib.hasPrefix "/sysroot/persist/") earlyMounts;
+assert external.home-manager.users.${user}.home.stateVersion == "25.11";
 assert consumer true combined;
-assert shell.options.apps ? stark -> hasCli optedIn;
+assert hasCli optedIn;
 pkgs.linkFarm "standalone-homes" (lib.mapAttrs standalone self.homeModules)

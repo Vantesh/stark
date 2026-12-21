@@ -1,5 +1,6 @@
 {
   inputs,
+  pins,
   homeManager,
   mkHost,
   lib,
@@ -84,7 +85,7 @@ in
     assert
       unregistered == [ ] || throw "No profile switch for: ${lib.concatStringsSep ", " unregistered}";
     builtins.seq config.system.build.toplevel.drvPath pkgs.emptyFile;
-  exports = import ./exports.nix { inherit inputs pkgs; };
+  exports = import ./exports.nix { inherit inputs pins pkgs; };
   installer-sizing = import ./installer/sizing.nix { inherit host pkgs; };
   ordinary-home = import ./storage/ordinary.nix { inherit mkTestHost lib pkgs; };
   stark = import ./stark/package.nix { inherit pkgs stark; };

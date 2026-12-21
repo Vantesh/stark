@@ -1,14 +1,12 @@
 { pkgs, home }:
 let
   activation = (home.lib.dag.topoSort home.home.activation).result;
-  steps = builtins.filter (
-    step:
-    builtins.elem step.name [
-      "versionedBackups"
-      "checkLinkTargets"
-      "linkGeneration"
-    ]
-  ) activation;
+  linkSteps = [
+    "versionedBackups"
+    "checkLinkTargets"
+    "linkGeneration"
+  ];
+  steps = builtins.filter (step: builtins.elem step.name linkSteps) activation;
   files = pkgs.runCommand "home-manager-files" { } ''
     mkdir "$out"
     echo managed > "$out/config"

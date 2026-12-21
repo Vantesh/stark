@@ -7,7 +7,7 @@
       };
   };
 
-  flake.modules.nixos.desktop = {
+  flake.modules.nixos.desktopPolicy = {
     preservation.preserveAt."/persist".directories = [
       {
         directory = "/var/lib/systemd/backlight";

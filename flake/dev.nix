@@ -1,6 +1,7 @@
 {
   config,
   inputs,
+  pins,
   mkHost,
   lib,
   ...
@@ -74,6 +75,7 @@
           inherit (config.flake.modules) homeManager;
           inherit
             inputs
+            pins
             mkHost
             lib
             pkgs

@@ -50,7 +50,6 @@ let
     (rule "youtube-opacity" { title = ".*(YouTube).*"; } { opacity = "1.0 override"; })
 
     (centeredFloat "nvidia-settings" { class = "^nvidia-settings$"; } "0.7" "0.7")
-    (centeredFloat "float-small" { class = "^(udiskie)$"; } "0.3" "0.4")
     (centeredFloat "confirmation-dialogs" {
       title = "^(.*File Already Exists.*|.*Confirm to replace files.*|.*Confirm to delete files.*|Rename.*|Delete.*|Move to Trash.*|.*Confirmation.*|.*Warning.*|.*Error.*)$";
     } "0.2" "0.15")

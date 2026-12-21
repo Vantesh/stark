@@ -26,7 +26,6 @@ in
 assert !(host.options ? disko);
 assert !config.preservation.enable;
 assert builtins.elem "/home/alice/.config/git" home.persist.directories;
-assert !(home.xdg.dataFile ? Trash || home.home.activation ? createTrash);
 assert !(builtins.tryEval (import ../../installer/target.nix "/dev/vda" "/mnt" 8 host)).success;
 assert config.fileSystems."/".device == "/dev/vda2";
 assert

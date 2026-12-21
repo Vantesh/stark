@@ -72,6 +72,7 @@
       };
       wayland.windowManager.hyprland = {
         enable = true;
+        configType = "lua";
         # The system already provides the compositor and portal.
         package = null;
         portalPackage = null;
