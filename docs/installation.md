@@ -42,7 +42,7 @@ Stark uses the exact revision Nix fetched.
 ## Choose a host
 
 Enter the number of a saved host, or `n` to create a desktop host.
-For a new host, enter a permanent hostname and login name.
+For a new host, enter a permanent hostname and [login name](configuration.md#installation-identity).
 [Partition labels depend on the hostname](configuration.md#hostnames-and-partition-labels).
 
 To [customize a host](configuration.md#hosts) first, use a trusted checkout
@@ -54,13 +54,16 @@ Stark uses local `main` plus the new host. Commit changes to existing hosts firs
 
 ## Install the system
 
-1. Select the drive.
-2. Check the **model, serial number, size and drive ID**. Type `ERASE` to
-   confirm that Stark can erase the entire drive.
-3. Enter the LUKS passphrase twice. You’ll use it to unlock the drive.
+Stark requires a [working administrator account](configuration.md#installation-identity).
 
-Stark shows live build output and prompts for the root and login
-passwords. If installation stops after formatting starts, inspect the drive
+1. Select the drive.
+2. Enter your login password and confirm it.
+3. Check the **model, serial number, size and drive ID**. Type `ERASE` to
+   confirm that Stark can erase the entire drive.
+4. Enter the LUKS passphrase twice. You’ll use it to unlock the drive.
+
+Stark shows live build output and finishes without further setup
+prompts. If installation stops after formatting starts, inspect the drive
 before retrying. See [recovery from USB](recovery.md#inspect-from-a-live-usb).
 
 When installation completes, run `sudo reboot`.
@@ -68,6 +71,9 @@ When installation completes, run `sudo reboot`.
 ## First boot
 
 Reboot with Secure Boot **off** and remove the USB as the machine restarts.
+Unlock the drive and log in. Use your login password for `sudo`, including
+`sudo -i` and `sudo su`. The root password is locked.
+
 For [recovery](recovery.md#identify-the-drive), save the drive model and
 serial number **off this machine**, along with the UUID of the `crypto_LUKS`
 partition directly above `cryptroot`:

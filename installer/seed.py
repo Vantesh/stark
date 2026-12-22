@@ -8,7 +8,7 @@ import subprocess
 import sys
 import tempfile
 import uuid
-from collections.abc import Collection, Iterable
+from collections.abc import Iterable
 from pathlib import Path
 
 STATE = json.loads(Path(__file__).with_name("state.json").read_text())
@@ -70,7 +70,13 @@ def check_home(root: Path, user: str):
     )
 
 
-def shadow_entries(path: Path, accounts: Collection[str]):
+def login_hash(value: str) -> str:
+    if not re.fullmatch(r"\$y(?:\$[./0-9A-Za-z]+){3}", value):
+        raise ValueError("Invalid password hash.")
+    return value
+
+
+def check_credentials(path: Path, user: str, expected: str):
     require(path.resolve() == path and path.is_file(), "Unsafe shadow path")
     info = path.stat()
     require(
@@ -81,13 +87,9 @@ def shadow_entries(path: Path, accounts: Collection[str]):
     for line in path.read_text().splitlines():
         fields = line.split(":")
         require(len(fields) == 9 and fields[0] not in entries, "Invalid shadow entry")
-        entries[fields[0]] = fields
-    require(entries.keys() >= set(accounts), "Incomplete password database")
-    for account in accounts:
-        password = entries[account][1]
-        if password.startswith("$"):
-            require(re.fullmatch(r"\$[^$\s]+(?:\$[^$\s]+){2,}", password), "Invalid password hash")
-    return entries
+        entries[fields[0]] = fields[1]
+    require(entries.get("root") == "!", "Expected a locked root password")
+    require(entries.get(user) == expected, f"Unexpected password state for {user}")
 
 
 def check_files(root: Path, names: Iterable[str]):
@@ -140,21 +142,15 @@ def persistence_directories(manifest: str) -> dict[str, int]:
     return modes
 
 
-def credentials(root: Path, user: str):
+def set_login_password(root: Path, user: str, hashed: str):
     shadow = root / "etc/shadow"
-    accounts = ("root", user)
-    entries = shadow_entries(shadow, accounts)
-    for account in accounts:
-        if not entries[account][1].startswith("$"):
-            role = "Administrator" if account == "root" else "Login"
-            print(f"\n  {role} password ({account}) - enter twice", flush=True)
-            subprocess.run(
-                ["nixos-enter", "--silent", "--root", root, "-c", f"passwd {account}"],
-                check=True,
-                stderr=sys.stdout,
-            )
-            entries = shadow_entries(shadow, accounts)
-            require(entries[account][1].startswith("$"), "Missing password after passwd")
+    check_credentials(shadow, user, "!")
+    subprocess.run(
+        ["chroot", root, "/nix/var/nix/profiles/system/sw/bin/chpasswd", "-e"],
+        input=f"{login_name(user)}:{login_hash(hashed)}\n",
+        text=True,
+        check=True,
+    )
 
 
 def prepare_volumes(root: Path, top: Path):
@@ -211,8 +207,8 @@ def seed(root: Path, top: Path, user: str, manifest: str, home_roots: list[str])
         path = root / name
         require(path.resolve() == path and (not path.exists() or path.is_dir()), f"Unsafe /{name}")
     prepare_volumes(root, top)
-    credentials(root, user)
-    # Every nixos-enter invocation recreates tmpfiles, including the password prompts.
+    hashed = sys.stdin.read()
+    set_login_password(root, user, hashed)
     seed_home_roots(root / "home" / user, persist, home_roots)
     seed_cache(root / "home" / user, top / "@cache")
     required = state_paths(root)
@@ -223,10 +219,10 @@ def seed(root: Path, top: Path, user: str, manifest: str, home_roots: list[str])
         (persist / "etc/machine-id").write_text(uuid.uuid4().hex + "\n")
         required.append("etc/machine-id")
     (persist / ".required").write_text("\n".join(required) + "\n")
-    validate_identity(persist)
+    validate_identity(persist, user, hashed)
 
 
-def validate_identity(persist: Path):
+def validate_identity(persist: Path, user: str, hashed: str):
     required = (persist / ".required").read_bytes()
     require(required.endswith(b"\n"), "Truncated .required")
     paths = set(required[:-1].decode().split("\n"))
@@ -234,6 +230,7 @@ def validate_identity(persist: Path):
     allowed = mandatory.union(STATE["optionalMutable"], STATE["optionalPersistent"])
     require(mandatory <= paths <= allowed, "Invalid .required file list")
     check_files(persist, paths)
+    check_credentials(persist / "etc/shadow", user, hashed)
     mid = (persist / "etc/machine-id").read_bytes().rstrip(b"\n")
     require(re.fullmatch(b"[0-9a-f]{32}", mid), "Invalid persistent machine ID")
 

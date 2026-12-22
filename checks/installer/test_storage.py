@@ -79,6 +79,7 @@ def test_recipe_install_and_build_scratch_use_target(installer, tmp_path):
     build = next(call.args for call in installer.run.call_args_list if "nixos-install" in call.args)
     assert copy[copy.index("--to") + 1] == tmp_path
     assert build[build.index("--root") + 1] == tmp_path
+    assert "--no-root-password" in build
     assert f"TMPDIR={tmp_path}/nix" in build
     config = next(arg for arg in build if str(arg).startswith("NIX_CONFIG="))
     assert f"build-dir = {tmp_path}/nix" in config.splitlines()
@@ -89,5 +90,5 @@ def test_manifest_mismatch_stops_before_seeding(installer, probe_output, tmp_pat
     probe_output.return_value = '{"/srv": "0755"}'
     installer.run = Mock()
     with pytest.raises(ValueError, match="manifest differs"):
-        installer.seed_system(tmp_path, plan, tmp_path, "alice")
+        installer.seed_system(tmp_path, plan, tmp_path, "$y$j9T$salt$hash")
     installer.run.assert_not_called()

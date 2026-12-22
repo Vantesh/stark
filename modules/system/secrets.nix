@@ -20,7 +20,7 @@
 
       preservation.preserveAt."/persist".directories = [
         {
-          directory = "/var/lib/nix-secrets";
+          directory = builtins.dirOf key;
           mode = "0700";
           # Activation reads the key before regular system mounts are ready.
           inInitrd = true;

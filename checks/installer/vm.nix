@@ -15,6 +15,7 @@ let
       (import ../../profiles/storage.nix { inherit pins; }).flake.modules.nixos.storage
       (import ../../modules/system/boot.nix { inherit pins; }).flake.modules.nixos.system
       (import ../../modules/system/nix.nix).flake.modules.nixos.system
+      (import ../../modules/system/sudo.nix).flake.modules.nixos.system
       (import ./guest.nix { inherit pins; }).flake.modules.nixos.desktop
       pins.home-manager.nixosModules.home-manager
       (import ../../modules/system/preservation.nix { inherit pins; }).flake.modules.nixos.system
@@ -36,7 +37,6 @@ let
           system.stateVersion = lib.trivial.release;
           users.users.alice = {
             isNormalUser = true;
-            extraGroups = [ "wheel" ];
             shell = pkgs.fish;
           };
         };
@@ -58,6 +58,7 @@ let
       ../../modules/system/preservation.nix
       ../../modules/system/boot.nix
       ../../modules/system/nix.nix
+      ../../modules/system/sudo.nix
     ];
   };
   guest.virtualisation = {
@@ -148,6 +149,7 @@ pkgs.testers.runNixOSTest {
           ../modules/system/homeState.nix
           ../modules/system/preservation.nix
           ../modules/system/nix.nix
+          ../modules/system/sudo.nix
           ./storage.nix
           ./desktop.nix
         ];
@@ -180,7 +182,11 @@ pkgs.testers.runNixOSTest {
         number = p.match[1]
         p.expect("Choose the drive")
         p.sendline(number)
-        p.expect("Type ERASE to erase " + target + ":")
+        p.expect_exact("Set password (alice)")
+        for _ in range(2):
+            p.expect("[Pp]assword: ")
+            p.sendline("Test-guest-782!")
+        assert p.expect_exact(["Type ERASE to erase " + target + ":", "root?", "Set password (root)"]) == 0
         return p
 
     def snapshot():
@@ -239,11 +245,7 @@ pkgs.testers.runNixOSTest {
         p.expect("Enter password for .*?: ")
         p.sendline("fixture")
 
-    for account, password in [("root", "Admin-guest-529!"), ("alice", "Test-guest-782!")]:
-        p.expect_exact(f"password ({account})")
-        for _ in range(2):
-            p.expect("[Pp]assword: ")
-            p.sendline(password)
+    p.expect("Build and install on the SSD")
     p.expect("Installation complete")
     p.expect(pexpect.EOF)
     p.close()
@@ -279,11 +281,19 @@ pkgs.testers.runNixOSTest {
         (previous.state_dir / "empty0.qcow2").rename(current.state_dir / "empty0.qcow2")
         current.start()
         current.wait_for_unit("multi-user.target", timeout=timedelta(seconds=90))
+        current.fail("echo 'Test-guest-782!' | pamtester login root authenticate")
+        current.fail("echo wrong | pamtester login alice authenticate")
+        for command in ("id -u", "-i id -u", "su -c 'id -u'"):
+            current.fail(f"runuser -u alice -- sudo -k -n {command}")
+            current.fail(f"echo wrong | runuser -u alice -- sudo -k -S {command}")
+            uid = current.succeed(f"echo 'Test-guest-782!' | runuser -u alice -- sudo -k -S {command} 2>/dev/null")
+            assert uid.strip() == "0", uid
         current.succeed(f"""
           set -eu
           test "$(hostname)" = atlas
-          echo 'Admin-guest-529!' | pamtester login root authenticate
-          echo 'Test-guest-782!' | pamtester login alice authenticate
+          grep -q '^root:!:' /etc/shadow
+          grep -q '^root:!:' /persist/etc/shadow
+          echo 'Test-guest-782!' | pamtester login alice authenticate acct_mgmt
           grep '^install:' /run/current-system/stark-source
           test "$(findmnt -nr -M / -o FSTYPE)" = tmpfs
           test "$(findmnt -nr -M /tmp -o FSTYPE)" = tmpfs

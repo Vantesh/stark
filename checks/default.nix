@@ -20,7 +20,7 @@ let
       ++ modules
     );
   disableApps = { options, ... }: { apps = lib.mapAttrs (_: _: false) options.apps; };
-  # Exercise a second user without Jarvis's personal profile.
+  minimal = mkTestHost "minimal" [ ({ profiles, ... }: { imports = [ profiles.storage ]; }) ];
   desktop = { profiles, ... }: {
     imports = [
       profiles.storage
@@ -85,6 +85,40 @@ in
       unregistered == [ ] || throw "No profile switch for: ${lib.concatStringsSep ", " unregistered}";
     builtins.seq config.system.build.toplevel.drvPath pkgs.emptyFile;
   exports = import ./exports.nix { inherit inputs pins pkgs; };
+  installer-accounts =
+    let
+      installable =
+        module:
+        let
+          machine = minimal.extendModules { modules = [ module ]; };
+          plan = import ../installer/target.nix "/dev/vda" "/mnt" 8 machine;
+        in
+        (builtins.tryEval (builtins.toJSON plan)).success;
+    in
+    assert installable { };
+    assert !(installable { users.users.root.hashedPasswordFile = "/run/secret"; });
+    assert !(installable { users.users.alice.hashedPassword = "!"; });
+    assert !(installable { users.users.bob.isNormalUser = true; });
+    assert !(installable { users.users.alice.name = "other"; });
+    assert !(installable { users.users.alice.extraGroups = lib.mkForce [ ]; });
+    assert !(installable { security.sudo-rs.wheelNeedsPassword = false; });
+    assert !(installable { security.sudo-rs.defaultOptions = [ "NOPASSWD" ]; });
+    assert
+      !(installable {
+        security.sudo-rs.extraRules = lib.mkForce [
+          {
+            groups = [ "wheel" ];
+            runAs = "nobody";
+            commands = [ "ALL" ];
+          }
+        ];
+      });
+    assert !(installable { security.pam.services.sudo.unixAuth = false; });
+    assert !(installable { security.pam.services.sudo.enable = false; });
+    assert !(installable { users.mutableUsers = false; });
+    assert !(installable { services.userborn.enable = true; });
+    assert !(installable { security.shadow.enable = false; });
+    pkgs.emptyFile;
   installer-sizing = import ./installer/sizing.nix { inherit host pkgs; };
   ordinary-home = import ./storage/ordinary.nix { inherit mkTestHost lib pkgs; };
   stark = import ./stark/package.nix { inherit pkgs stark; };

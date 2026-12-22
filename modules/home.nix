@@ -23,7 +23,6 @@ in
     imports = [ inputs.home-manager.nixosModules.home-manager ];
     users.users.${config.stark.user} = {
       isNormalUser = true;
-      extraGroups = [ "wheel" ];
       shell = pkgs.fish;
     };
     home-manager = {

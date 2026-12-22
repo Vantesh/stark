@@ -1,15 +1,18 @@
 """Generate a host or install Stark from a NixOS live system."""
 
 import argparse
+import getpass
 import json
 import os
 import platform
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 import tarfile
 import tempfile
+import warnings
 from collections.abc import Collection
 from contextlib import contextmanager
 from pathlib import Path
@@ -282,6 +285,7 @@ def confirm_target(
     recheck_target(disk, identity, minimum, labels)
     ui.heading("Prepare Disko tools")
     prepare_tools(plan, source, nix_config, build_link)
+    hashed = prompt_password(plan["user"])
     ui.heading("Fresh installation")
     ui.fields(
         Host=host,
@@ -300,6 +304,7 @@ def confirm_target(
     check_install_prerequisites()
     check_fresh_names()
     recheck_target(disk, identity, minimum, labels)
+    return hashed
 
 
 @contextmanager
@@ -392,6 +397,26 @@ def evaluate(source: Path, host: str, disk: Path) -> Plan:
     return json.loads(seed.output(*NIX, "eval", "--json", profile, "--apply", apply))
 
 
+def prompt_password(account: str) -> str:
+    print(f"Set password ({account})", flush=True)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", getpass.GetPassWarning)
+        while True:
+            password = getpass.getpass("Password: ")
+            if not password or any(c in password for c in "\0\n\r"):
+                print("Enter a non-empty, single-line password.")
+            elif len(password.encode()) > 511:
+                print("The maximum password length is 511 bytes.")
+            elif password != getpass.getpass("Confirm password: "):
+                print("Passwords differ. Try again.")
+            else:
+                break
+    hashed = subprocess.check_output(
+        ["mkpasswd", "--method=yescrypt", "--stdin"], input=password + "\n", text=True
+    ).strip()
+    return seed.login_hash(hashed)
+
+
 def install(host: str, disk: Path, identity: Disk):
     host_dir = Path("hosts") / host
     with (
@@ -408,15 +433,18 @@ def install(host: str, disk: Path, identity: Disk):
                 "extra-trusted-public-keys = " + " ".join(plan["keys"]),
             ]
         )
-        confirm_target(host, disk, identity, plan, source, nix_config, Path(temp) / "result")
+        hashed = confirm_target(
+            host, disk, identity, plan, source, nix_config, Path(temp) / "result"
+        )
         prepare_storage(identity, plan)
         ui.heading("Build and install on the SSD")
+        ui.note("No more prompts expected. This can take a while.")
         install_system(TARGET, plan, nix_config)
         ui.heading("Deliver checkout")
         deliver_checkout(TARGET, user, checkout)
         ui.heading("Accounts and persistence")
         ui.note("Verify installed persistence manifest")
-        seed_system(TARGET, plan, source, user)
+        seed_system(TARGET, plan, source, hashed)
         ui.heading(f"Installation complete  {ui.elapsed()}")
         ui.fields(Host=host, Login=user, Checkout=f"~/{CHECKOUT}")
         if generated:
@@ -501,7 +529,7 @@ def install_system(target: Path, plan: Plan, nix_config: str):
         )
 
 
-def seed_system(target: Path, plan: Plan, source: Path, user: str):
+def seed_system(target: Path, plan: Plan, source: Path, hashed: str):
     manifest = seed.output(
         "sudo",
         "chroot",
@@ -516,10 +544,11 @@ def seed_system(target: Path, plan: Plan, source: Path, user: str):
         sys.executable,
         source / "installer/seed.py",
         "--",
-        user,
+        plan["user"],
         target,
         manifest,
         *plan["homeRoots"],
+        stdin=hashed,
     )
 
 
@@ -570,6 +599,8 @@ def main():
         return
     ui.heading("Prerequisites")
     check_install_prerequisites()
+    if not shutil.which("mkpasswd"):
+        raise ValueError("Missing mkpasswd. Run nix-shell -p mkpasswd first.")
     diff = ["git", "diff", "--quiet", "refs/heads/main", "--", "installer"]
     if subprocess.run(diff, stderr=subprocess.PIPE, check=False).returncode:
         raise ValueError(
@@ -593,6 +624,7 @@ def cli():
             ui.failure(error)
             sys.exit(1)
         except (
+            getpass.GetPassWarning,
             KeyError,
             IndexError,
             TypeError,

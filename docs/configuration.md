@@ -39,6 +39,18 @@ The directory name sets the hostname. **Don’t rename an installed host
 that uses `profiles.storage`.** Stark derives [partition labels](../modules/system/storage/disk.nix)
 from the hostname. A rebuild would look for labels that don’t exist.
 
+### Installation identity
+
+Set `stark.user` to the host’s only human login. Stark creates the account, adds it to
+`wheel` and locks the root password. Use your own password for `sudo`.
+Leave account management at its NixOS defaults. Each username must match
+its key under `users.users`.
+
+With `profiles.storage`, keep `stark.user` and its UID fixed. Boot checks
+the saved account against the owner of the [home and cache](storage.md#disk-layout).
+All generations share the account database on `/persist`. Password changes
+made with `passwd` survive reboots and rebuilds.
+
 ## Profiles
 
 Every host includes the [system profile](../profiles/system.nix). Select
@@ -55,6 +67,9 @@ the others in `imports`:
 
 For a new host with a custom disk layout, omit `profiles.storage`, define
 your mounts and use the [NixOS installation tools](https://nixos.org/manual/nixos/stable/#sec-installation-manual).
+Use `nixos-install --no-root-password` and set your login password before
+rebooting. For example, with the system mounted at `/mnt` and `stark.user`
+set to `alice`, run `sudo nixos-enter --root /mnt -c 'passwd alice'`.
 The Stark installer requires `profiles.storage`.
 
 ### Disable an app

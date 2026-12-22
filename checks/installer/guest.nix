@@ -9,6 +9,8 @@
     }:
     {
       imports = [ (pins.nixpkgs.outPath + "/nixos/modules/testing/test-instrumentation.nix") ];
+      # Disable the test harness's passwordless root.
+      users.users.root.hashedPasswordFile = null;
       assertions = [
         {
           assertion = builtins.elem "virtio_blk" config.boot.initrd.availableKernelModules;

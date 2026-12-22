@@ -104,6 +104,7 @@ def confirm(installer, tmp_path, monkeypatch, probe_output):
         assert "--yes-wipe-all-disks" not in args
 
     installer.run = run
+    installer.prompt_password = Mock(return_value="$y$j9T$salt$hash")
     installer.check_fresh_names = lambda: None
     installer.check_install_prerequisites = lambda: None
     monkeypatch.setattr("builtins.input", lambda _: pytest.fail("Asked to erase an unsafe drive"))
@@ -121,6 +122,7 @@ def confirm(installer, tmp_path, monkeypatch, probe_output):
     "changes,message",
     [
         ({"target": "/dev/other"}, "Target changed"),
+        ({"user": "root"}, "Invalid login name"),
         ({"sizesGiB": {"swap": 32, "esp": 5, "minimum": 37}}, "Invalid install plan sizes"),
         ({"script": "/missing/disko"}, "Missing executable Disko script"),
         ({"manifest": "{}"}, "Missing persistence directories"),
@@ -145,13 +147,24 @@ def test_conflicting_label_prevents_confirmation(confirm, probe_output):
         confirm()
 
 
+def test_failed_hash_stops_before_erase(installer, confirm):
+    installer.prompt_password.side_effect = subprocess.CalledProcessError(2, "mkpasswd")
+    with pytest.raises(subprocess.CalledProcessError):
+        confirm()
+
+
 def test_lowercase_erase_cancels_at_minimum_size(installer, confirm, tmp_path, monkeypatch, capsys):
-    monkeypatch.setattr("builtins.input", lambda _: "erase")
+    def answer(prompt):
+        assert prompt == f"Type ERASE to erase {tmp_path / 'disk'}: "
+        summary = capsys.readouterr().out
+        for value in (str(tmp_path / "disk"), "Example SSD", "SN123", "84.0 GiB"):
+            assert value in summary
+        return "erase"
+
+    monkeypatch.setattr("builtins.input", answer)
     with pytest.raises(ValueError, match="Installation cancelled"):
         confirm()
-    summary = capsys.readouterr().out
-    for value in (str(tmp_path / "disk"), "Example SSD", "SN123", "84.0 GiB"):
-        assert value in summary
+    installer.prompt_password.assert_called_once_with("alice")
 
 
 @pytest.mark.parametrize(

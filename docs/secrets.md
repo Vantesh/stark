@@ -1,11 +1,16 @@
 # Secrets
 
-At activation, the [secrets profile](../modules/system/secrets.nix) uses the
-host’s private age key to decrypt the configured files from `secrets/`.
-Applications read the decrypted files from `/run/nix-secrets/` in memory.
+With [`profiles.secrets`](../modules/system/secrets.nix), the login user
+can read the decrypted GitHub token. Never commit the token or private age key.
 
 ## Restore the private age key
 
-Before the first `stark switch`, restore the host’s private age key to
-`/var/lib/nix-secrets/key.txt`. With `profiles.storage`, Stark keeps this
-root-only file on `/persist`.
+Before the first rebuild, restore the key matching `secrets/recipients/<hostname>.pub`.
+**Don’t overwrite a nonempty key.** If `/var/lib/nix-secrets/key.txt` is empty,
+mount your encrypted backup at `/mnt/backup` and run:
+
+```sh
+sudo install -o root -g root -m 0600 /mnt/backup/key.txt /var/lib/nix-secrets/key.txt
+```
+
+Keep a separate encrypted backup. Reinstalling erases the on-disk key.
