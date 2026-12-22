@@ -30,6 +30,7 @@
         perSystem = { system, pkgs, ... }: {
           _module.args.pkgs = pins.nixpkgs.legacyPackages.${system};
           packages.stark = import ./cli { inherit pkgs; };
+          packages.install = pkgs.callPackage ./installer { revision = self.rev or ""; };
         };
         touchup.attr.modules.enable = false;
       };

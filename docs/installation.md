@@ -12,9 +12,7 @@
 - A drive with at least 52 GiB plus [swap](storage.md#swap-and-hibernation).
   Without hibernation, swap is the size of RAM up to 8 GiB.
 
-The installer requires [Stark's disk layout](storage.md#disk-layout).
-A rebuild can't convert an older layout. To keep your current installation,
-[import Stark modules](reuse.md) instead.
+The installer requires [Stark’s disk layout](storage.md#disk-layout).
 
 ## Boot from USB
 
@@ -26,74 +24,46 @@ Stark needs the names `pool` and `cryptroot` for the new drive. Disconnect
 unrelated drives using either name. Run `sudo vgs` and **stop if it fails
 or lists `pool`**.
 
-Clone Stark or your fork. If Python or Git is missing, run
-`nix-shell -p python3 git` first.
+## Start the installer
+
+On the NixOS live system, run:
 
 ```sh
-git clone https://github.com/Vantesh/stark.git
-cd stark
+nix --extra-experimental-features 'nix-command flakes' run github:Vantesh/stark#install
 ```
+
+With flakes enabled, use `nix run github:Vantesh/stark#install`.
+Stark uses the exact revision Nix fetched.
 
 ## Choose a host
 
-The installer uses your local `main` branch, plus the selected host directory
-if it’s new. Commit changes to shared profiles or the installer on `main` first.
+Enter the number of a saved host, or `n` to create a desktop host.
+For a new host, enter a permanent hostname and login name.
+[Partition labels depend on the hostname](configuration.md#hostnames-and-partition-labels).
 
-### New host
-
-Choose a permanent hostname in place of `friday`.
-[Partition labels depend on it](configuration.md#hostnames-and-partition-labels).
-
-To prepare a new host, run:
-
-```sh
-./install --generate friday
-```
-
-Enter your login name when prompted.
-
-Review `hosts/friday/hardware.nix` and `hosts/friday/default.nix`.
-The default is a desktop with encrypted storage. Make any changes to
-`default.nix` before installing:
-
-- **Headless:** Replace `profiles.desktop` with `profiles.shell`.
-- **Remote login:** Set `services.openssh.enable = true;` and add your
-  public key to `users.users.LOGIN.openssh.authorizedKeys.keys`, using your
-  login in place of `LOGIN`. Root and password logins are disabled over SSH.
-- **Hibernation:** Set `systemd.sleep.settings.Sleep.AllowHibernation = true;`
-  to reserve enough swap for RAM. Rebuilds don't resize swap.
-
-If you [add host files](configuration.md#hosts), run `git add -N hosts/friday`
-so the installation includes them.
-
-### Existing host
-
-Run `./install --help` to list hosts. Check that the hardware, login and
-profiles match this machine. Commit changes to an existing host on `main`
-before installing.
+To [customize a host](configuration.md#hosts) first, use a trusted checkout
+on `main`. Generate the files with `nix run .#install -- --local . --generate friday`,
+review `hosts/friday/` and run `git add -N PATH` for any extra files you
+create. Install with
+`nix run .#install -- --local . --host friday`.
+Stark uses local `main` plus the new host. Commit changes to existing hosts first.
 
 ## Install the system
 
-**This erases the selected drive.** Use your hostname in place of `friday`.
-Before confirming, verify the drive’s **model, serial number and size**.
+1. Select the drive.
+2. Check the **model, serial number, size and drive ID**. Type `ERASE` to
+   confirm that Stark can erase the entire drive.
+3. Enter the LUKS passphrase twice. You’ll use it to unlock the drive.
 
-```sh
-./install --host friday
-```
+Stark shows live build output and prompts for the root and login
+passwords. If installation stops after formatting starts, inspect the drive
+before retrying. See [recovery from USB](recovery.md#inspect-from-a-live-usb).
 
-Keep the LUKS passphrase. You’ll need it to unlock the drive.
-
-If installation fails, press `l` to view the log.
+When installation completes, run `sudo reboot`.
 
 ## First boot
 
-**Don’t restore files to `~/.config`, `~/.local/share` or `~/.local/state`
-before first boot.** Stark refuses to mount temporary filesystems over
-existing files.
-
 Reboot with Secure Boot **off** and remove the USB as the machine restarts.
-Unlock the drive and log in.
-
 For [recovery](recovery.md#identify-the-drive), save the drive model and
 serial number **off this machine**, along with the UUID of the `crypto_LUKS`
 partition directly above `cryptroot`:

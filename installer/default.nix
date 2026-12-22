@@ -1,0 +1,37 @@
+{
+  writeShellApplication,
+  gitMinimal,
+  python3,
+  mkpasswd,
+  revision,
+}:
+writeShellApplication {
+  name = "stark-install";
+  runtimeInputs = [
+    gitMinimal
+    python3
+    mkpasswd
+  ];
+  text = ''
+    if [[ ''${1-} == --local ]]; then
+      cd -- "''${2:?Specify the path to a Stark checkout}"
+      shift 2
+      exec python3 -m installer "$@"
+    fi
+    revision="${revision}"
+    if [[ -z "$revision" ]]; then
+      echo 'For a working tree, run nix run .#install -- --local .' >&2
+      exit 1
+    fi
+    if [[ ''${1-} == --generate* ]]; then
+      echo 'Generate hosts in a checkout: nix run .#install -- --local . --generate NAME' >&2
+      exit 1
+    fi
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    git -c advice.detachedHead=false clone --revision="$revision" https://github.com/Vantesh/stark.git "$work/stark"
+    cd "$work/stark"
+    git switch -c main
+    python3 -m installer "$@"
+  '';
+}

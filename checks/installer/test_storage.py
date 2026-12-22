@@ -5,8 +5,6 @@ from unittest.mock import Mock
 
 import pytest
 
-from checks.installer.fixtures import SCRIPT
-
 
 @pytest.mark.parametrize(
     ("wrong", "message"),
@@ -39,7 +37,7 @@ def test_storage_rejects_incorrect_mounts(installer, tmp_path, monkeypatch, wron
         "root": {"/target": f"btrfs / {pool}"},
         "home": {"/target/home": mounts["/target/nix"]},
         "nix": {"/target/nix": mounts["/target/home"]},
-        "other_pool": {"/target/home": f"btrfs /@home {SCRIPT}"},
+        "other_pool": {"/target/home": f"btrfs /@home {Path(__file__)}"},
     }
     mounts.update(faults.get(wrong, {}))
     selected = {"type": "disk", "maj:min": "252:0", "disk-seq": 1}

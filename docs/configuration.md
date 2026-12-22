@@ -5,12 +5,12 @@
 
 Change one machine in `hosts/<hostname>/default.nix`. Change a
 [profile](../profiles/) when all machines using it should share the setting.
-For a new machine, start with [installation](installation.md#new-host).
+For a new machine, start with [installation](installation.md#choose-a-host).
 
 ## Hosts
 
 The installer generates `hardware.nix` for the detected hardware and
-`default.nix` for your choices. For example, a headless host named `friday`
+`default.nix` for a desktop. For example, a headless host named `friday`
 could use this `hosts/friday/default.nix`:
 
 ```nix
@@ -55,7 +55,7 @@ the others in `imports`:
 
 For a new host with a custom disk layout, omit `profiles.storage`, define
 your mounts and use the [NixOS installation tools](https://nixos.org/manual/nixos/stable/#sec-installation-manual).
-`./install --host` requires `profiles.storage`.
+The Stark installer requires `profiles.storage`.
 
 ### Disable an app
 

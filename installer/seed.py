@@ -17,7 +17,7 @@ SWAP_DEVICE = Path("/dev/pool/swap")
 
 
 def output(*args: str | Path) -> str:
-    return subprocess.check_output(args, text=True, stderr=subprocess.PIPE).strip()
+    return subprocess.check_output(args, text=True).strip()
 
 
 def login_name(value: object) -> str:
@@ -32,7 +32,7 @@ def login_name(value: object) -> str:
 
 def require(ok: object, reason: str):
     if not ok:
-        raise SystemExit(f"@stark {reason}")
+        raise SystemExit(reason)
 
 
 def mount_source(path: Path, filesystem: str, fsroot: str):
@@ -278,8 +278,8 @@ if __name__ == "__main__":
     except (KeyboardInterrupt, EOFError):
         raise SystemExit("Account setup interrupted.") from None
     except subprocess.CalledProcessError as error:
-        raise SystemExit(f"@stark {error.cmd[0]} failed (exit {error.returncode})") from None
+        raise SystemExit(f"{error.cmd[0]} failed (exit {error.returncode})") from None
     except OSError as error:
-        raise SystemExit(f"@stark Account setup: {error.strerror}") from None
+        raise SystemExit(f"Account setup: {error.strerror}") from None
     except ValueError:
-        raise SystemExit("@stark Invalid account, mount or persistence data.") from None
+        raise SystemExit("Invalid account, mount or persistence data.") from None

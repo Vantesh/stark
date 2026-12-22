@@ -23,7 +23,7 @@ extend-select = [
 mccabe.max-complexity = 15
 
 [tool.pyrefly]
-project-includes = ["**/*.py", "install"]
+project-includes = ["**/*.py"]
 search-path = ["checks"]
 
 [tool.pyrefly.errors]

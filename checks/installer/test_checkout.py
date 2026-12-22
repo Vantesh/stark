@@ -85,10 +85,10 @@ def test_checkout_accepts_unrelated_and_ignored_changes(installer, saved_host):
         assert valid_host(clone / saved_host)
 
 
-def test_generate_host_stops_before_installation(installer, saved_host, monkeypatch):
+def test_generate_host_stops_before_installation(installer, saved_host, monkeypatch, capsys):
     monkeypatch.setattr(installer, "ROOT", Path.cwd())
     monkeypatch.setattr("sys.argv", ["install", "--generate", "atlas"])
-    monkeypatch.setattr("builtins.input", lambda _: "alice")
+    monkeypatch.setattr("builtins.input", lambda _: "sam-dev")
     monkeypatch.setattr(
         installer, "check_install_prerequisites", lambda: pytest.fail("Started installation")
     )
@@ -103,11 +103,12 @@ def test_generate_host_stops_before_installation(installer, saved_host, monkeypa
 
     monkeypatch.setattr(installer.seed, "output", generate)
     installer.main()
+    assert "nix run .#install -- --local . --host atlas" in capsys.readouterr().out
     assert output("git", "ls-files", "hosts/atlas").splitlines() == [
         "hosts/atlas/default.nix",
         "hosts/atlas/hardware.nix",
     ]
-    assert 'stark.user = "alice";' in Path("hosts/atlas/default.nix").read_text()
+    assert 'stark.user = "sam-dev";' in Path("hosts/atlas/default.nix").read_text()
 
 
 def test_checkout_uses_main_plus_new_host_and_never_overwrites(

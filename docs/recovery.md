@@ -7,7 +7,7 @@
 > **Stop if the system might be hibernated.** Swap may hold the saved
 > session. Don’t switch generations, open the pool or recreate swap.
 >
-> **Never run `./install --host` for recovery.** It erases the selected drive.
+> **Never reinstall for recovery.** Installation erases the selected drive.
 
 | Problem | Start here |
 | --- | --- |

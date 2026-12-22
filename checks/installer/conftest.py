@@ -1,17 +1,17 @@
 from importlib.machinery import SourceFileLoader
+from pathlib import Path
 from types import ModuleType
 from unittest.mock import Mock
 
 import pytest
 
-from checks.installer.fixtures import SCRIPT
-
 
 @pytest.fixture
 def installer():
+    script = str(Path(__file__).resolve().parents[2] / "installer/__main__.py")
     module = ModuleType("install")
-    module.__file__ = str(SCRIPT)
-    SourceFileLoader("install", str(SCRIPT)).exec_module(module)
+    module.__file__ = script
+    SourceFileLoader("install", script).exec_module(module)
     return module
 
 

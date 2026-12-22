@@ -1,5 +1,4 @@
 .githooks/* text eol=lf
-install text eol=lf
 *.nix text eol=lf
 *.py text eol=lf
 

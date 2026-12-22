@@ -3,7 +3,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from checks.installer.fixtures import SCRIPT, disk_usage
+from checks.installer.fixtures import disk_usage
 
 SIGNATURES = '{"signatures": []}'
 PARTITIONS = '{"blockdevices": []}'
@@ -20,6 +20,8 @@ def test_install_refuses_an_installed_system(installer, monkeypatch):
 @pytest.fixture
 def confirm(installer, tmp_path, monkeypatch, probe_output):
     disk = tmp_path / "disk"
+    script = tmp_path / "disko"
+    script.touch(mode=0o700)
     identity = {
         "type": "disk",
         "size": 84 * installer.GIB,
@@ -33,7 +35,7 @@ def confirm(installer, tmp_path, monkeypatch, probe_output):
         "substituters": [],
         "keys": [],
         "target": str(disk),
-        "script": str(SCRIPT),
+        "script": str(script),
         "manifest": '{"/var/lib/nixos": "0755"}',
         "prepare": "disko.drv^out",
         "derivation": "system.drv",
@@ -44,7 +46,7 @@ def confirm(installer, tmp_path, monkeypatch, probe_output):
     probe_output.side_effect = [disk_usage(), SIGNATURES, PARTITIONS] * 2
 
     def run(*args):
-        assert str(SCRIPT) not in args
+        assert str(script) not in args
         assert "--yes-wipe-all-disks" not in args
 
     installer.run = run

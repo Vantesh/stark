@@ -2,6 +2,7 @@ let
   pins = import ../../.tack { };
   pkgs = pins.nixpkgs.legacyPackages.x86_64-linux;
   inherit (pkgs) lib;
+  installer = pkgs.callPackage ../../installer { revision = ""; };
   disk = {
     size = 65536;
     driveConfig.deviceExtraOpts.serial = "target";
@@ -48,8 +49,7 @@ let
     fileset = lib.fileset.unions [
       ../../.tack
       ../../flake.nix
-      ../../install
-      ../../installer
+      (lib.fileset.fileFilter (file: !file.hasExt "pyc") ../../installer)
       ../../flake
       ../../profiles/storage.nix
       ../../modules/home.nix
@@ -119,6 +119,7 @@ pkgs.testers.runNixOSTest {
       };
       environment.systemPackages = with pkgs; [
         git
+        mkpasswd
         (python3.withPackages (ps: [ ps.pexpect ]))
         cryptsetup
         lvm2
@@ -157,16 +158,24 @@ pkgs.testers.runNixOSTest {
       touch private-untracked
       echo untouched >/dev/disk/by-id/virtio-target
       python3 - <<'PY'
-    import pexpect, shutil, subprocess, sys
+    import json, pexpect, shutil, subprocess, sys
     from pathlib import Path
 
     target = "/dev/disk/by-id/virtio-target"
     keep = "/dev/disk/by-id/virtio-keep"
 
-    def start():
-        p = pexpect.spawn("./install --host atlas", encoding="utf8", timeout=480)
+    def start(new=False):
+        p = pexpect.spawn("${lib.getExe installer} --local .", encoding="utf8", timeout=480)
         p.setwinsize(50, 240)
         p.logfile_read = sys.stdout
+        p.expect("Host number")
+        if new:
+            p.sendline("n")
+            p.expect("Hostname:")
+            p.sendline("atlas")
+            p.sendline("alice")
+        else:
+            p.sendline("1")
         p.expect(r"(\d+)\. " + target + " ")
         number = p.match[1]
         p.expect("Choose the drive")
@@ -193,9 +202,8 @@ pkgs.testers.runNixOSTest {
 
     live_used = shutil.disk_usage("/nix/store").used
     before = snapshot()
-    subprocess.run(["./install", "--generate", "atlas"], input=b"alice\n", check=True)
+    refused(start(new=True), "", "Installation cancelled")
     assert snapshot() == before
-    refused(start(), "", "Installation cancelled")
     p = start()
     subprocess.run(["vgcreate", "pool", keep], check=True)
     subprocess.run(["lvcreate", "-an", "-Zn", "-L8M", "-n", "root", "pool"], check=True)
@@ -222,6 +230,9 @@ pkgs.testers.runNixOSTest {
     subprocess.run(["cryptsetup", "close", "cryptroot"], check=True)
     subprocess.run(["udevadm", "settle"], check=True)
     before = subprocess.check_output(["sha256sum", keep])
+    policy = Path("hosts/atlas/persist.json")
+    policy.write_text(json.dumps({"directories": {".config/example": "0700"}, "files": {}}))
+    subprocess.run(["git", "add", "-N", policy], check=True)
     p = start()
     p.sendline("ERASE")
     for _ in range(2):
@@ -306,9 +317,10 @@ pkgs.testers.runNixOSTest {
           test ! -e "$src/.git"
           test ! -e "$src/private-untracked"
           cmp hosts/atlas/hardware.nix "$src/hosts/atlas/hardware.nix"
+          cmp hosts/atlas/persist.json "$src/hosts/atlas/persist.json"
           test "$(stat -c %U .)" = alice
           staged=$(runuser -u alice -- git diff --cached --name-only)
-          test "$staged" = "$(printf '%s\\n' hosts/atlas/default.nix hosts/atlas/hardware.nix)"
+          test "$staged" = "$(printf '%s\\n' hosts/atlas/default.nix hosts/atlas/hardware.nix hosts/atlas/persist.json)"
           test ! -e /etc/{marker}
         """)
         assert current.succeed(identity("")) == seeded

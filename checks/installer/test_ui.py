@@ -4,31 +4,38 @@ import sys
 import pytest
 
 
-def test_failure_logs_exclude_command_secrets(installer, monkeypatch, tmp_path, capsys):
-    ui = installer.ui
-    monkeypatch.setattr(ui, "verbose", True)
-    monkeypatch.setattr(ui.tempfile, "tempdir", str(tmp_path))
-    for i in range(150):
-        ui.note(f"event {i}")
-    script = tmp_path / "seed.py"
-    script.write_text("import sys\nsys.exit('No space left: token=' + sys.argv[1])\n")
+def test_command_output_is_live_and_failures_hide_arguments(installer, capfd):
     with pytest.raises(subprocess.CalledProcessError) as failure:
-        ui.run(sys.executable, script, "private-value")
-    ui.failure(failure.value)
-    log = next(tmp_path.glob("*/install.log"))
-    text = log.read_text()
-    assert log.stat().st_mode & 0o777 == 0o600
-    assert len(text.splitlines()) <= 128
-    assert "event 149" in text
-    assert "Out of space" in text
-    assert "seed.py (exit 1)" in text
-    captured = capsys.readouterr()
-    assert "private-value" not in text + captured.out + captured.err
+        installer.ui.run(
+            sys.executable,
+            "-c",
+            "import sys; print('building'); sys.exit('no space left')",
+            "private-value",
+        )
+    out, err = capfd.readouterr()
+    assert "building" in out
+    assert "no space left" in err
+    installer.ui.failure(failure.value)
+    output, error = capfd.readouterr()
+    assert "exit 1" in error
+    assert "private-value" not in out + err + output + error
+
+
+def test_select_host(installer, monkeypatch):
+    hosts = ["atlas", "jarvis"]
+    answers = iter(["2", "n", "friday", "0"])
+    monkeypatch.setattr("builtins.input", lambda _: next(answers))
+    created = []
+    installer.create_host = created.append
+    assert installer.choose_host(hosts) == "jarvis"
+    assert installer.choose_host(hosts) == "friday"
+    assert created == ["friday"]
+    with pytest.raises(ValueError, match="Invalid host"):
+        installer.choose_host(hosts)
 
 
 def test_drive_summary_escapes_control_characters(installer, capsys):
     installer.ui.fields(Model="SSD\nSerial  fake", Serial="demo\x1b[2J")
-    assert capsys.readouterr().out.splitlines() == [
-        r"  Model   SSD\nSerial  fake",
-        r"  Serial  demo\x1b[2J",
-    ]
+    model, serial = capsys.readouterr().out.splitlines()
+    assert r"SSD\nSerial  fake" in model
+    assert r"demo\x1b[2J" in serial

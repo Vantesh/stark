@@ -57,7 +57,7 @@ entries and host overrides together. Update the [app checks](checks/apps/).
 
 ## Code style
 
-Run `nix fmt` for Nix and Python, including `install`. Pass paths to limit
+Run `nix fmt` for Nix and Python. Pass paths to limit
 formatting to the files you’re editing.
 
 Use Pyrefly’s strict preset for production Python and the default preset

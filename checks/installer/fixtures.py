@@ -1,7 +1,4 @@
 import json
-from pathlib import Path
-
-SCRIPT = Path(__file__).resolve().parents[2] / "install"
 
 
 def disk_usage(disk_fs=None, part_fs=None, mount=None, child="part"):

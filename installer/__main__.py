@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Generate a host or install Stark from a NixOS live system."""
 
 import argparse
@@ -20,7 +19,7 @@ from installer import seed, ui
 from installer.hosts import CHECKOUT, NIX, create_host, require_host, saved_hosts
 
 GIB = 1024**3
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[1]
 DISK_IDS = Path("/dev/disk/by-id")
 TARGET = Path("/run/stark-install")
 
@@ -184,6 +183,7 @@ def prepare_tools(plan: Plan, source: Path, nix_config: str, build_link: Path):
         nix_config,
         "nix",
         "build",
+        "-L",
         "--out-link",
         build_link,
         plan["prepare"],
@@ -310,7 +310,7 @@ mv -T --update=none-fail -- "$stage" "$1"
         ["runuser", "-u", user, "--", "bash", "-c", script, "deliver", *CHECKOUT.parts]
     )
     args = ["sudo", "nixos-enter", "--silent", "--root", target, "-c", command]
-    with subprocess.Popen(args, stdin=subprocess.PIPE, stderr=subprocess.DEVNULL) as extract:
+    with subprocess.Popen(args, stdin=subprocess.PIPE) as extract:
         assert extract.stdin is not None
         with tarfile.open(fileobj=extract.stdin, mode="w|") as files:
             for path in checkout.iterdir():
@@ -461,17 +461,16 @@ def seed_system(target: Path, plan: Plan, source: Path, user: str):
     )
 
 
-def parse_args():
-    hosts = saved_hosts()
+def parse_args(hosts: list[str]):
     parser = argparse.ArgumentParser(
+        prog="stark-install",
         description=__doc__,
         epilog=f"Saved hosts: {', '.join(hosts) or 'none'}.",
         allow_abbrev=False,
     )
-    action = parser.add_mutually_exclusive_group(required=True)
+    action = parser.add_mutually_exclusive_group()
     action.add_argument("--generate", metavar="NAME", help="create a desktop host and exit")
     action.add_argument("--host", metavar="NAME", help="install a saved host (erases a drive)")
-    parser.add_argument("--verbose", action="store_true", help="show diagnostic events and timing")
     args = parser.parse_args()
     if args.host is not None and args.host not in hosts:
         parser.error(
@@ -480,27 +479,46 @@ def parse_args():
     return args
 
 
+def choose_host(hosts: list[str]):
+    ui.heading("Choose a host")
+    for i, host in enumerate(hosts, 1):
+        print(f"  {i}. {host}")
+    choice = input("Host number, n for a new host, q to cancel: ")
+    if choice == "n":
+        host = input("Hostname: ")
+        create_host(host)
+        return host
+    if choice == "q":
+        raise ValueError("Installation cancelled.")
+    if not choice.isdecimal() or not 1 <= int(choice) <= len(hosts):
+        raise ValueError("Invalid host selection.")
+    return hosts[int(choice) - 1]
+
+
 def main():
     os.chdir(ROOT)
-    args = parse_args()
-    ui.verbose = args.verbose
+    hosts = saved_hosts()
+    args = parse_args(hosts)
     if args.generate is not None:
         ui.heading("Generate host")
         directory = create_host(args.generate)
-        print(f"Review {directory}/ before running ./install --host {args.generate}.")
+        print(
+            f"Review {directory}/ before running nix run .#install -- --local . --host {args.generate}"
+        )
         return
     ui.heading("Prerequisites")
     check_install_prerequisites()
-    diff = ["git", "diff", "--quiet", "refs/heads/main", "--", "install", "installer"]
+    diff = ["git", "diff", "--quiet", "refs/heads/main", "--", "installer"]
     if subprocess.run(diff, stderr=subprocess.PIPE, check=False).returncode:
         raise ValueError(
             "The installer must match local main. Commit the configuration together first."
         )
-    if subprocess.run(["sudo", "-v"], check=False).returncode:
-        raise ValueError("sudo authentication failed. Check your password and sudo access.")
+    if subprocess.run(["sudo", "-n", "-v"], check=False).returncode:
+        raise ValueError("Use the NixOS installer image with passwordless sudo.")
+    host = args.host or choose_host(hosts)
     ui.heading("Select drive")
     disk, identity = choose_disk()
-    install(args.host, disk, identity)
+    install(host, disk, identity)
 
 
 def cli():

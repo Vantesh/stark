@@ -24,7 +24,6 @@
       pythonSource = source (
         lib.fileset.unions [
           (files "py")
-          ../install
           ../installer/host.json
           ../installer/state.json
           ../pyproject.toml
@@ -62,10 +61,7 @@
           ruff = {
             command = "ruff";
             options = [ "format" ];
-            includes = [
-              "*.py"
-              "install"
-            ];
+            includes = [ "*.py" ];
           };
         };
       };
@@ -83,6 +79,47 @@
           inherit (self'.packages) stark;
         }
         // {
+          inherit (self'.packages) install;
+          installer-revision =
+            let
+              launcher = revision: "${self'.packages.install.override { inherit revision; }}/bin/stark-install";
+              pinned = launcher "refs/tags/pinned";
+            in
+            pkgs.runCommand "installer-revision" { nativeBuildInputs = [ pkgs.gitMinimal ]; } ''
+              export HOME=$TMPDIR GIT_ALLOW_PROTOCOL=file PYTHONDONTWRITEBYTECODE=1
+              git init -qb main origin
+              git -C origin config user.name Test
+              git -C origin config user.email test@example.org
+              git config --global url."file://$PWD/origin".insteadOf https://github.com/Vantesh/stark.git
+              cat > origin/installer.py <<'PY'
+              import subprocess, sys
+              assert sys.argv[1:] == ["--help"]
+              subprocess.run(["git", "rev-parse", "HEAD"], check=True)
+              subprocess.run(["git", "status", "-sb"], check=True)
+              sys.exit(42)
+              PY
+              git -C origin add installer.py
+              git -C origin commit -qm pinned
+              git -C origin tag pinned
+              git -C origin commit --allow-empty -qm newer
+
+              mkdir work
+              export TMPDIR=$PWD/work
+              status=0
+              ${pinned} --help > actual || status=$?
+              test "$status" = 42
+              git -C origin rev-parse pinned > expected
+              echo '## main' >> expected
+              diff -u expected actual
+              test -z "$(ls -A work)"
+
+              if ${pinned} --generate=atlas 2>error; then exit 1; fi
+              grep -F 'Generate hosts in a checkout' error
+              if ${launcher ""} --help 2>error; then exit 1; fi
+              grep -F 'For a working tree' error
+              touch "$out"
+            '';
+
           # TODO: Once pinned Nixpkgs ships Arbitre (NixOS/nixpkgs#604031), replace
           # Actionlint here and in the dev shell. Check workflows and Dependabot
           # offline with ShellCheck and remove the ubuntu-26.04 label workaround.
@@ -122,12 +159,8 @@
                 export HOME=$TMPDIR/home
                 mkdir -p "$HOME"
                 cd ${pythonSource}
-                # Give the extensionless installer a Python filename for static analysis.
-                cp install "$TMPDIR/install.py"
-                mapfile -d "" -t files < <(find . -name '*.py' -print0)
-                files+=("$TMPDIR/install.py")
-                ruff check --no-cache --config pyproject.toml "''${files[@]}"
-                ruff format --check --no-cache --config pyproject.toml "''${files[@]}"
+                ruff check --no-cache .
+                ruff format --check --no-cache .
                 # TODO: Once Nixpkgs ships Pyrefly >= 1.5.2, set strict, the checks/** default
                 # override and invalid-format-spec in pyproject.toml. Run Pyrefly once; keep linting in Ruff.
                 pyrefly check --preset strict --project-excludes 'checks/**' --search-path ${pkgs.kitty.src}

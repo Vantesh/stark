@@ -83,7 +83,7 @@ without changing the boot default, while a boot-only rebuild does the reverse.
 
 ## Installation and boot
 
-On a standard install, the [installer](install) uses Disko to create the
+On a standard install, the [installer](installer/) uses Disko to create the
 [disk layout](modules/system/storage/disk.nix). It [seeds](installer/seed.py)
 the accounts and machine identity under `/persist`. Rebuilds reuse the layout.
 
@@ -133,7 +133,7 @@ but losing the drive also loses its snapshots.
 | Applications and agent workspaces | [modules/apps/](modules/apps/) · [modules/agents/](modules/agents/) |
 | Desktop session, audio and fonts | [modules/desktop/](modules/desktop/) |
 | Boot, storage and shared services | [modules/system/](modules/system/) |
-| Host generation and installation | [install](install) · [installer/](installer/) |
+| Host generation and installation | [installer/](installer/) |
 | `stark` commands and completions | [cli/](cli/) |
 | Host discovery, exports and dependencies | [flake/](flake/) · [Tack pins](.tack/pins.toml) |
 | Tests and development workflow | [Checks](checks/README.md) · [Contributing](CONTRIBUTING.md) |
