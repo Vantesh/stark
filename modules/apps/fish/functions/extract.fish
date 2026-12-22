@@ -8,10 +8,11 @@ function extract --description "Expand or extract bundled & compressed files"
     for file in $argv
         switch "$file"
             case "*.Z"
-                uncompress -- "$file"; or set result 1
+                uncompress -- "$file"
             case '*'
-                ouch decompress --here -- "$file"; or set result 1
+                ouch decompress --here -- "$file"
         end
+        or set result 1
     end
     return $result
 end

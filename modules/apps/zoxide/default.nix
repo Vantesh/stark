@@ -3,7 +3,6 @@
     {
       config,
       lib,
-      pkgs,
       ...
     }:
     let
@@ -12,8 +11,6 @@
     lib.mkMerge [
       {
         persist.directories = [ "${config.xdg.dataHome}/zoxide" ];
-        # Zoxide's interactive picker uses fzf unless Television overrides it.
-        home.packages = lib.optional (!television) pkgs.fzf;
 
         programs.zoxide = {
           enable = true;

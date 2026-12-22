@@ -15,7 +15,7 @@
         enable = true;
         # The shell profile already installs bat, fd and ripgrep.
         extraPackages = [ ];
-        settings = fromTOML (builtins.readFile ./config.toml);
+        settings = lib.importTOML ./config.toml;
         channels = lib.mapAttrs nixChannel {
           nixpkgs-unstable = {
             index = "nixpkgs";
