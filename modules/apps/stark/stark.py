@@ -25,6 +25,7 @@ BOOTED = Path("/run/booted-system")
 ACTIVE = Path("/run/current-system")
 SUDO = "/run/wrappers/bin/sudo"
 EFIVARS = Path("/sys/firmware/efi/efivars")
+MIN_GENERATIONS = 5
 
 
 def log(message: str) -> None:
@@ -127,12 +128,12 @@ def system_generations() -> tuple[dict[int, Path], int]:
         if (match := re.fullmatch(r"system-([1-9][0-9]*)-link", link.name))
     }
     if not generations:
-        sys.exit("No system generations found.")
+        raise ValueError("No system generations found.")
     profile = PROFILE.parent / PROFILE.readlink()
     for number, link in generations.items():
         if link == profile:
             return dict(sorted(generations.items())), number
-    sys.exit("Unexpected system profile link.")
+    raise ValueError("Unexpected system profile link.")
 
 
 def generation_roles(generations: dict[int, Path], profile: int) -> dict[int, list[str]]:
@@ -151,30 +152,50 @@ def generation_roles(generations: dict[int, Path], profile: int) -> dict[int, li
     return roles
 
 
-def list_generations() -> None:
+def predecessors(generations: dict[int, Path]) -> dict[int, int]:
+    ids = list(generations)
+    return dict(zip(ids[1:], ids[:-1], strict=True))
+
+
+def generation_rows() -> Iterator[tuple[int, str, list[str], int | None]]:
     generations, profile = system_generations()
     roles = generation_roles(generations, profile)
+    previous = predecessors(generations)
     for number, link in generations.items():
         date = time.strftime("%Y-%m-%d %H:%M", time.localtime(link.lstat().st_mtime))
-        print(f"{number}\t{date}  {', '.join(roles[number])}".rstrip())
+        yield number, date, roles[number], previous.get(number)
+
+
+def list_generations() -> None:
+    for number, date, roles, _ in generation_rows():
+        print(f"{number}\t{date}  {', '.join(roles)}".rstrip())
+
+
+def diff_output(numbers: list[int]) -> str:
+    generations, profile = system_generations()
+    if len(numbers) > 2 or not all(n in generations for n in numbers):
+        raise ValueError("Specify up to two existing generations. See: stark list")
+    if len(numbers) < 2:
+        selected = numbers[0] if numbers else profile
+        previous = predecessors(generations).get(selected)
+        if previous is None:
+            if numbers:
+                return "Oldest generation; nothing to compare.\n"
+            raise ValueError("No previous system generation.")
+        numbers = [previous, selected]
+    paths = [generations[n].resolve(strict=True) for n in numbers]
+    try:
+        return subprocess.check_output(
+            ["dix", "diff", "--full", *paths], text=True, stderr=subprocess.PIPE
+        )
+    except subprocess.CalledProcessError as error:
+        raise ValueError(
+            error.stderr.strip() or f"dix failed (exit {error.returncode})."
+        ) from error
 
 
 def diff(numbers: list[int]) -> None:
-    generations, profile = system_generations()
-    if len(numbers) > 2 or not all(n in generations for n in numbers):
-        sys.exit("Specify up to two existing generations. See: stark list")
-    if len(numbers) < 2:
-        selected = numbers[0] if numbers else profile
-        ids = list(generations)
-        index = ids.index(selected)
-        if not index:
-            if numbers:
-                print("Oldest generation")
-                return
-            sys.exit("No previous system generation.")
-        numbers = [ids[index - 1], selected]
-    paths = [generations[n].resolve(strict=True) for n in numbers]
-    subprocess.run(["dix", "diff", "--full", *paths], check=True)
+    print(diff_output(numbers), end="")
 
 
 def efi_overrides() -> str | None:
@@ -191,10 +212,11 @@ def efi_overrides() -> str | None:
 
 def prune_candidates(keep: int) -> dict[str, Path]:
     if overrides := efi_overrides():
-        sys.exit(f"Cannot prune. EFI boot entry overrides: {overrides}.")
+        raise ValueError(f"Cannot prune. EFI boot entry overrides: {overrides}.")
     generations, profile = system_generations()
     roles = generation_roles(generations, profile)
-    return {str(n): generations[n].readlink() for n in list(roles)[:-keep] if not roles[n]}
+    older = list(roles)[:-keep]
+    return {str(number): generations[number].readlink() for number in older if not roles[number]}
 
 
 def wait_for_gc() -> None:
@@ -211,7 +233,7 @@ def delete_generations(remove: dict[str, Path], keep: int, backup: Path) -> None
             os.link(link, backup / link.name, follow_symlinks=False)
         wait_for_gc()
         if prune_candidates(keep) != remove:
-            sys.exit("Generations changed. Run prune again.")
+            raise ValueError("Generations changed. Run prune again.")
         subprocess.run(
             [ACTIVE / "sw/bin/nix-env", "--profile", PROFILE, "--delete-generations", *remove],
             check=True,
@@ -230,15 +252,15 @@ def delete_generations(remove: dict[str, Path], keep: int, backup: Path) -> None
 
 
 def prune(keep: int) -> None:
-    if keep < 5:
-        sys.exit("Keep at least five generations.")
+    if keep < MIN_GENERATIONS:
+        raise ValueError(f"Keep at least {MIN_GENERATIONS} generations.")
     backup = PROFILE.parent / ".stark-prune"
     blocked = (
         f"{backup} exists. Wait for any running prune to finish. "
         "If interrupted, follow docs/recovery.md#recover-an-interrupted-prune."
     )
     if backup.exists(follow_symlinks=False):
-        sys.exit(blocked)
+        raise ValueError(blocked)
     remove = prune_candidates(keep)
     if not remove:
         print("Nothing to prune.")
@@ -246,11 +268,11 @@ def prune(keep: int) -> None:
     if os.geteuid() != 0:
         os.execv(SUDO, [SUDO, sys.executable, "-I", CLI, "prune", str(keep)])
     if input(f"Delete system generations {', '.join(remove)}? [y/N] ").lower() != "y":
-        sys.exit("Cancelled.")
+        raise ValueError("Cancelled.")
     try:
         backup.mkdir()
     except FileExistsError:
-        sys.exit(blocked)
+        raise ValueError(blocked) from None
     delete_generations(remove, keep, backup)
 
 
@@ -268,13 +290,16 @@ def failed_units(scope: str) -> str:
     )
 
 
-def kernel_changed() -> bool:
-    if (BOOTED / "kernel-params").read_bytes() != (ACTIVE / "kernel-params").read_bytes():
-        return True
-    return any(
-        (BOOTED / part).resolve() != (ACTIVE / part).resolve()
-        for part in ("kernel", "initrd", "kernel-modules")
-    )
+def kernel_changed() -> bool | None:
+    try:
+        if (BOOTED / "kernel-params").read_bytes() != (ACTIVE / "kernel-params").read_bytes():
+            return True
+        return any(
+            (BOOTED / part).resolve(strict=True) != (ACTIVE / part).resolve(strict=True)
+            for part in ("kernel", "initrd", "kernel-modules")
+        )
+    except OSError:
+        return None
 
 
 def source_revision(system: Path) -> str:
@@ -293,18 +318,33 @@ def deployed_source(system: Path) -> str:
     return label[:12] or "unknown"
 
 
+def system_paths() -> tuple[tuple[str, Path], ...]:
+    return (("active", ACTIVE), ("booted", BOOTED), ("profile", PROFILE))
+
+
 def print_generations(roles: dict[int, list[str]]) -> None:
     summary = " | ".join(f"{n} ({', '.join(tags)})" for n, tags in roles.items() if tags)
     print("Generations:", summary)
     if not any("active" in tags for tags in roles.values()):
         print("Active system: temporary (no matching generation)")
     sources: dict[str, list[str]] = {}
-    for role, system in (("active", ACTIVE), ("booted", BOOTED), ("profile", PROFILE)):
+    for role, system in system_paths():
         src = system / "src"
         path = src.resolve() if src.is_dir() else "unavailable"
         sources.setdefault(f"{deployed_source(system)} {path}", []).append(role)
     for source, tags in sources.items():
         print(f"Source ({'/'.join(tags)}): {source}")
+
+
+def health() -> dict[str, str]:
+    return {
+        "EFI boot entry overrides": efi_overrides() or "none",
+        "Kernel changes since boot": {True: "yes", False: "no", None: "unavailable"}[
+            kernel_changed()
+        ],
+        "Failed system units": failed_units("system"),
+        "Failed user units": failed_units("user"),
+    }
 
 
 def status() -> None:
@@ -313,10 +353,8 @@ def status() -> None:
     print_generations(roles)
     if "active" not in roles[number]:
         print("The Nix profile differs from the active system.")
-    print("EFI boot entry overrides:", efi_overrides() or "none")
-    print("Kernel changes since boot (active system):", "yes" if kernel_changed() else "no")
-    for scope in ("system", "user"):
-        print(f"Failed {scope} units:", failed_units(scope))
+    for key, value in health().items():
+        print(f"{key}: {value}")
     enter_checkout()
     branch, *changes = subprocess.check_output(["git", "status", "-sb"], text=True).splitlines()
     print(f"Checkout: {branch.removeprefix('## ')} ({len(changes)} changes)")
@@ -552,7 +590,7 @@ def command_parser() -> argparse.ArgumentParser:
     compare.set_defaults(run=diff)
 
     clean = commands.add_parser("prune", help="Remove old, unprotected system generations")
-    clean.add_argument("keep", nargs="?", type=int, metavar="N", default=5)
+    clean.add_argument("keep", nargs="?", type=int, metavar="N", default=MIN_GENERATIONS)
     clean.set_defaults(run=prune)
     return parser
 
