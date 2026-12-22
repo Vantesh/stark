@@ -1,18 +1,5 @@
 { pins, ... }:
 {
-  perSystem =
-    { pkgs, system, ... }:
-    {
-      packages.recovery = pkgs.buildEnv {
-        name = "recovery";
-        pathsToLink = [ "/bin" ];
-        paths = [
-          pkgs.python3
-          pins.disko.packages.${system}.default
-        ];
-      };
-    };
-
   flake.modules.nixos.storage =
     { config, lib, ... }:
     {

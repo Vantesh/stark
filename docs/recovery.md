@@ -118,8 +118,8 @@ generated files and links.
 
 ## Inspect from a live USB
 
-Boot a minimal NixOS USB. Get [Python or Disko](#optional-recovery-tools)
-while online if needed, then go offline. **Run the commands in order.
+Boot a minimal NixOS USB. If you need to disable Secure Boot, re-enable it
+before booting the installed system again. **Run the commands in order.
 Stop on any error.**
 
 ### Identify the drive
@@ -189,14 +189,6 @@ Leave `/mnt/inspect` in every terminal before unmounting:
 sudo umount /mnt/inspect
 sudo lvchange -an pool/root pool/swap
 sudo cryptsetup close inspect
-```
-
-## Optional recovery tools
-
-For Python and Disko, run this from the repository while still online:
-
-```sh
-nix --extra-experimental-features 'nix-command flakes' shell .#recovery
 ```
 
 ## Recover an interrupted prune
