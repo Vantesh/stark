@@ -29,13 +29,19 @@
       };
       systemd.sleep.settings.Sleep.AllowHibernation = true;
       powerManagement.powerDownCommands = "systemctl --no-block stop backdoor.service";
-      powerManagement.resumeCommands = "systemctl --no-block restart backdoor.service";
+      # The test driver's shell can disconnect across QEMU processes.
+      powerManagement.resumeCommands = ''
+        if test -f /etc/first && test -f /home/alice/.config/session; then
+          echo "<5>Resumed with both tmpfs markers" >/dev/kmsg
+        else
+          echo "<3>Missing tmpfs markers after resume" >/dev/kmsg
+        fi
+        systemctl --no-block poweroff
+      '';
       programs.fish.enable = true;
-      home-manager.users.alice = {
-        persist.files = [ "/home/alice/.local/state/bash/history" ];
-        # The seed command must treat this as a directory, not an option.
-        xdg.dataHome = "/home/alice/--help";
-      };
+      systemd.tmpfiles.rules = [ "f /home/alice/.config/temporary 0600 alice users -" ];
+      home-manager.users.alice.xdg.configFile."generated".text = "fixture";
+      home-manager.users.alice.persist.files = [ "/home/alice/.local/state/bash/history" ];
       nix.settings.extra-substituters = lib.mkForce [ ];
       environment.systemPackages = with pkgs; [
         git

@@ -1,10 +1,17 @@
 { config, ... }:
 let
   inherit (config.networking) hostName;
-  # Keep GPT names within 36 characters without losing distinctions after the prefix.
-  hostHash = builtins.substring 0 16 (builtins.hashString "sha256" hostName);
-  hostLabel = "${builtins.substring 0 12 hostName}-${hostHash}";
-  mountOptions = import ./mounts.nix;
+  # Reserve five of GPT's 36 characters for "-luks".
+  hostLabel =
+    if builtins.stringLength hostName <= 31 then
+      hostName
+    else
+      builtins.substring 0 31 (builtins.hashString "sha256" hostName);
+  mountOptions = [
+    "compress=zstd"
+    "noatime"
+    "nodiscard"
+  ];
 in
 {
   # Fresh installs supply the target; /dev/null cannot stand in for a disk.
@@ -12,13 +19,13 @@ in
     nodev."/" = {
       fsType = "tmpfs";
       mountOptions = [
-        "size=2G"
         "mode=755"
+        "nosuid"
+        "nodev"
       ];
     };
 
     disk.main = {
-      type = "disk";
       device = "/dev/null";
       content = {
         type = "gpt";
@@ -71,20 +78,30 @@ in
           content = {
             type = "btrfs";
             subvolumes = {
-              "@home" = {
-                mountpoint = "/home";
-                inherit mountOptions;
-              };
               "@nix" = {
                 mountpoint = "/nix";
                 inherit mountOptions;
               };
-              # Seed from the installed tmpfs before mounting these at boot.
-              "@persist" = { };
-              "@tmp" = { };
-              "@log" = { };
-              "@cache" = { };
-              "@snapshots" = { };
+              "@persist" = {
+                mountpoint = "/persist";
+                mountOptions = mountOptions ++ [ "x-gvfs-trash" ];
+              };
+              "@cache" = {
+                mountpoint = "/var/cache";
+                inherit mountOptions;
+              };
+              "@log" = {
+                mountpoint = "/var/log";
+                inherit mountOptions;
+              };
+              "@tmp" = {
+                mountpoint = "/var/tmp";
+                inherit mountOptions;
+              };
+              "@snapshots" = {
+                mountpoint = "/.snapshots";
+                inherit mountOptions;
+              };
             };
           };
         };

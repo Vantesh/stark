@@ -17,7 +17,7 @@ the generations in use.
 For boot overrides, check `sudo bootctl list`.
 
 Keep a regular Git clone at `~/Projects/stark`. The installed CLI always uses
-the XDG Projects path.
+the XDG Projects path (`/persist/home/<user>/Projects/stark` with storage).
 The shell sets `NH_OS_FLAKE` for `nh` and the standalone CLI.
 To run the CLI without installing it, use `nix run .#stark -- --help`.
 The [storage commands](storage.md#before-rebooting) inspect the running

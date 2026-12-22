@@ -86,11 +86,14 @@ def confirm(installer, tmp_path, monkeypatch, probe_output):
     }
     plan = {
         "user": "alice",
+        "checkout": "Projects/stark",
         "substituters": [],
         "keys": [],
         "target": str(disk),
         "script": str(script),
-        "manifest": '{"/var/lib/nixos": "0755"}',
+        "manifest": {
+            "mounts": {"/nix": "@nix", "/persist": "@persist", "/.snapshots": "@snapshots"}
+        },
         "prepare": "disko.drv^out",
         "derivation": "system.drv",
         "sizesGiB": {"swap": 32, "esp": 5, "minimum": 84},
@@ -123,11 +126,10 @@ def confirm(installer, tmp_path, monkeypatch, probe_output):
     [
         ({"target": "/dev/other"}, "Target changed"),
         ({"user": "root"}, "Invalid login name"),
+        ({"checkout": "../stark"}, "Expected Projects/repository"),
         ({"sizesGiB": {"swap": 32, "esp": 5, "minimum": 37}}, "Invalid install plan sizes"),
         ({"script": "/missing/disko"}, "Missing executable Disko script"),
-        ({"manifest": "{}"}, "Missing persistence directories"),
-        ({"manifest": '{"/srv": "0788"}'}, "Invalid directory mode"),
-        ({"manifest": '{"/../srv": "0755"}'}, "Invalid relative directory"),
+        ({"manifest": {"mounts": {}}}, "Missing installation mounts"),
     ],
 )
 def test_invalid_plan_rejected_before_confirmation(confirm, changes, message):

@@ -6,7 +6,6 @@ import os
 import re
 import subprocess
 import sys
-import tempfile
 import uuid
 from collections.abc import Iterable
 from pathlib import Path
@@ -18,6 +17,12 @@ SWAP_DEVICE = Path("/dev/pool/swap")
 
 def output(*args: str | Path) -> str:
     return subprocess.check_output(args, text=True).strip()
+
+
+def checkout_path(value: str) -> Path:
+    if not re.fullmatch(r"[A-Za-z0-9_-]+/[A-Za-z0-9_-]+", value):
+        raise ValueError("Expected Projects/repository in the installation plan.")
+    return Path(value)
 
 
 def login_name(value: object) -> str:
@@ -42,32 +47,35 @@ def mount_source(path: Path, filesystem: str, fsroot: str):
     return source
 
 
-def check_pool_mount(path: Path, subvol: str):
-    source = mount_source(path, "btrfs", subvol)
-    if not POOL_DEVICE.samefile(source):
-        raise ValueError(f"Unexpected pool volume at {path}")
-    return source
-
-
-def check_target_mounts(target: Path):
+def check_target_mounts(target: Path, mounts: dict[str, str], *, empty: bool = False):
     mount_source(target, "tmpfs", "/")
-    check_pool_mount(target / "home", "/@home")
-    return check_pool_mount(target / "nix", "/@nix")
+    for mount, volume in mounts.items():
+        path = target / relative_directory(mount.removeprefix("/"))
+        if path.resolve() != path:
+            raise ValueError(f"Unsafe mount: {path}")
+        source = mount_source(path, "btrfs", "/" + volume)
+        if not POOL_DEVICE.samefile(source):
+            raise ValueError(f"Unexpected pool volume at {path}")
+        if empty and any(path.iterdir()):
+            raise ValueError(f"Nonempty volume: {path}")
 
 
 def check_home(root: Path, user: str):
-    home = root / "home" / user
+    relative = Path("home") / user
+    home = root / "persist" / relative
     entries = [line.split(":") for line in (root / "etc/passwd").read_text().splitlines()]
     (account,) = [row for row in entries if row[0] == user]
     uid = int(account[2])
     require(
         uid > 0
-        and account[5] == "/home/" + user
+        and account[5] == f"/{relative}"
         and home.resolve() == home
         and home.is_dir()
         and home.stat().st_uid == uid,
         "Wrong home",
     )
+    require(home.stat().st_mode & 0o7777 == 0o700, "Unsafe persistent home permissions")
+    return home
 
 
 def login_hash(value: str) -> str:
@@ -114,12 +122,6 @@ def state_paths(root: Path) -> list[str]:
     return required
 
 
-def directory_mode(mode: object):
-    if not isinstance(mode, str) or not re.fullmatch("[0-7]{3,4}", mode):
-        raise ValueError(f"Invalid directory mode: {mode!r}")
-    return int(mode, 8)
-
-
 def relative_directory(name: object):
     if (
         not isinstance(name, str)
@@ -128,18 +130,6 @@ def relative_directory(name: object):
     ):
         raise ValueError(f"Invalid relative directory: {name!r}")
     return name
-
-
-def persistence_directories(manifest: str) -> dict[str, int]:
-    directories = json.loads(manifest)
-    if not isinstance(directories, dict) or not directories:
-        raise ValueError("Missing persistence directories")
-    modes = {}
-    for name, mode in directories.items():
-        if not name.startswith("/"):
-            raise ValueError(f"Expected absolute persistence directory: {name!r}")
-        modes[relative_directory(name[1:])] = directory_mode(mode)
-    return modes
 
 
 def set_login_password(root: Path, user: str, hashed: str):
@@ -153,72 +143,23 @@ def set_login_password(root: Path, user: str, hashed: str):
     )
 
 
-def prepare_volumes(root: Path, top: Path):
-    modes = {"@persist": 0o700, "@tmp": 0o1777, "@log": 0o755, "@cache": 0o755, "@snapshots": 0o700}
-    for name in modes:
-        path = top / name
-        require(path.resolve() == path and not any(path.iterdir()), f"Collision: {path}")
-        output("btrfs", "subvolume", "show", path)
-    for name, mode in modes.items():
-        if name in ("@tmp", "@log", "@cache"):
-            source = root / "var" / name[1:]
-            if source.exists():
-                output("cp", "-a", "--", f"{source}/.", top / name)
-        os.chown(top / name, 0, 0)
-        (top / name).chmod(mode)
-
-
-def seed_cache(home: Path, cache: Path):
-    users = cache / "users"
-    users.mkdir(mode=0o711)
-    source = home / ".cache"
-    private = users / home.name
-    if source.exists() or source.is_symlink():
-        require(source.is_dir() and not source.is_symlink(), "Unsafe user cache")
-        output("mv", "-T", "--", source, private)
-    else:
-        private.mkdir(mode=0o700)
-    source.mkdir(mode=0o700)
-    owner = home.stat()
-    for path in (source, private):
-        os.chown(path, owner.st_uid, owner.st_gid)
-        path.chmod(0o700)
-
-
-def seed_home_roots(home: Path, persist: Path, roots: Iterable[str]):
-    # Installation creates Preservation mount points before tmpfs is available.
-    for name in roots:
-        source = home / relative_directory(name)
-        require(source.resolve() == source, f"Unsafe XDG root: {source}")
-        if not source.exists():
-            continue
-        dest = persist / "home" / home.name / name
-        require(source.is_dir() and not dest.exists(), f"Unexpected XDG root: {source}")
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        output("mv", "-T", "--", source, dest)
-
-
-def seed(root: Path, top: Path, user: str, manifest: str, home_roots: list[str]):
-    check_pool_mount(top, "/")
-    persist = top / "@persist"
-    check_home(root, user)
-    directories = persistence_directories(manifest)
-    for name in [*directories, "var/tmp", "var/log", "var/cache"]:
-        path = root / name
-        require(path.resolve() == path and (not path.exists() or path.is_dir()), f"Unsafe /{name}")
-    prepare_volumes(root, top)
+def seed(root: Path, user: str, checkout: Path):
+    persist = root / "persist"
+    persist.chmod(0o700)
+    (root / ".snapshots").chmod(0o700)
+    home = check_home(root, user)
+    repo = home / checkout
+    require(repo.resolve() == repo and repo.is_dir(), f"Missing or unsafe checkout: {repo}")
     hashed = sys.stdin.read()
     set_login_password(root, user, hashed)
-    seed_home_roots(root / "home" / user, persist, home_roots)
-    seed_cache(root / "home" / user, top / "@cache")
     required = state_paths(root)
-    copy_state(root, persist, directories, required)
-    swap_bytes = int(output("lsblk", "-bdno", "SIZE", SWAP_DEVICE))
-    (persist / "installation.json").write_text(json.dumps({"swapBytes": swap_bytes}) + "\n")
+    copy_state(root, persist, required)
     if "etc/machine-id" not in required:
-        (persist / "etc/machine-id").write_text(uuid.uuid4().hex + "\n")
+        with (persist / "etc/machine-id").open("x") as machine_id:
+            print(uuid.uuid4().hex, file=machine_id)
         required.append("etc/machine-id")
-    (persist / ".required").write_text("\n".join(required) + "\n")
+    with (persist / ".required").open("x") as manifest_file:
+        print(*required, sep="\n", file=manifest_file)
     validate_identity(persist, user, hashed)
 
 
@@ -235,17 +176,14 @@ def validate_identity(persist: Path, user: str, hashed: str):
     require(re.fullmatch(b"[0-9a-f]{32}", mid), "Invalid persistent machine ID")
 
 
-def copy_state(root: Path, persist: Path, directories: dict[str, int], required: list[str]):
-    for name in [*directories, *required]:
+def copy_state(root: Path, persist: Path, required: list[str]):
+    for name in required:
         src = root / name
         dst = persist / name
-        if dst.exists():
-            continue
+        require(dst.resolve() == dst, f"Unsafe destination: {dst}")
+        require(not dst.exists(), f"Collision: {dst}")
         dst.parent.mkdir(parents=True, exist_ok=True)
-        if src.exists():
-            output("cp", "-a", src, dst)
-        else:
-            dst.mkdir(mode=directories[name])
+        output("cp", "-aT", "--update=none-fail", "--", src, dst)
 
 
 def main():
@@ -253,20 +191,14 @@ def main():
     parser.add_argument("user", type=login_name)
     parser.add_argument("target", type=Path)
     parser.add_argument("manifest")
-    parser.add_argument("home_roots", nargs="*")
+    parser.add_argument("checkout", type=checkout_path)
     args = parser.parse_args()
     require(os.geteuid() == 0, "Account setup requires root")
-    device = check_target_mounts(args.target)
-    require("crypt" in output("lsblk", "-snro", "TYPE", device).split(), "Expected encrypted pool")
-    tmp = tempfile.mkdtemp(dir="/run")
-    try:
-        output("mount", "-o", "subvolid=5,nodiscard", device, tmp)
-        try:
-            seed(args.target, Path(tmp), args.user, args.manifest, args.home_roots)
-        finally:
-            output("umount", tmp)
-    finally:
-        os.rmdir(tmp)
+    check_target_mounts(args.target, json.loads(args.manifest)["mounts"])
+    require(
+        "crypt" in output("lsblk", "-snro", "TYPE", POOL_DEVICE).split(), "Expected encrypted pool"
+    )
+    seed(args.target, args.user, args.checkout)
 
 
 if __name__ == "__main__":

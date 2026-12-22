@@ -31,6 +31,7 @@ let
     ];
   };
   inherit (installation) config;
+  inherit (config.stark) user;
   inherit (config.system.build) toplevel destroyFormatMount;
   inherit (config.disko) devices;
   partitions = devices.disk.main.content.partitions;
@@ -47,16 +48,19 @@ let
   # The installer's label conflict check must cover the devices Disko will format.
   usesLabel = p: p.device == "/dev/disk/by-partlabel/${p.label}" && p.content.device == p.device;
   inherit (devices.lvm_vg.pool) lvs;
-  volumes = lvs.root.content.subvolumes;
-  installMounts = {
-    "@home" = "/home";
-    "@nix" = "/nix";
-    "@persist" = null;
-    "@tmp" = null;
-    "@log" = null;
-    "@cache" = null;
-    "@snapshots" = null;
-  };
+  root = lvs.root.content;
+  volumes = root.subvolumes;
+  # Compare the merged installation options with the layout before host overrides.
+  layout = (import ../modules/system/storage/disk.nix { inherit config; }).disko.devices;
+  expected = layout.lvm_vg.pool.lvs.root.content.subvolumes;
+  manifest = config.lib.stark.systemState;
+  validVolume =
+    name: v:
+    v.name == name
+    && v.swap == { }
+    && v.extraArgs == [ ]
+    && v.mountpoint == expected.${name}.mountpoint
+    && v.mountOptions == expected.${name}.mountOptions;
 in
 assert
   host.options ? disko && host.config.preservation.enable
@@ -80,21 +84,29 @@ assert
   || throw "The Stark installer requires an interactive LUKS passphrase without key files.";
 assert !config.boot.lanzaboote.enable;
 assert devices.nodev."/".fsType == "tmpfs" && devices.nodev."/".mountpoint == "/";
-assert lib.mapAttrs (_: v: v.mountpoint) volumes == installMounts;
+assert
+  root.mountpoint == null
+  && root.swap == { }
+  && config.environment.etc."stark/system-state.json".text == builtins.toJSON manifest
+  && builtins.attrNames volumes == builtins.attrNames expected
+  && manifest.mounts == lib.mapAttrs' (name: v: lib.nameValuePair v.mountpoint name) expected
+  && lib.all lib.id (lib.mapAttrsToList validVolume volumes)
+  || throw "Expected only Stark's Btrfs subvolumes with their declared mounts.";
 {
-  inherit (config.stark) user;
+  inherit user manifest;
+  checkout = lib.removePrefix "/persist${
+    config.users.users.${user}.home
+  }/" config.home-manager.users.${user}.lib.stark.checkout;
   substituters = config.nix.settings.extra-substituters or [ ];
   keys = config.nix.settings.extra-trusted-public-keys or [ ];
   target = devices.disk.main.device;
   system = toplevel.outPath;
   derivation = toplevel.drvPath;
-  manifest = config.environment.etc."stark/persistence.json".text;
-  homeRoots = (builtins.fromJSON config.environment.etc."stark/home-preview.json".text).roots or [ ];
   script = lib.getExe destroyFormatMount;
   prepare = "${destroyFormatMount.drvPath}^out";
   sizesGiB = rec {
     esp = sizeGiB partitions.ESP.size;
-    swap = sizeGiB devices.lvm_vg.pool.lvs.swap.size;
+    swap = sizeGiB lvs.swap.size;
     minimum = esp + swap + 47; # Btrfs and disk overhead.
   };
   labels = lib.mapAttrs (_: p: p.label) partitions;

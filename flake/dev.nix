@@ -13,8 +13,8 @@
       root = ../.;
       # Keep unrelated edits out of the lint and test cache keys.
       source = fileset: lib.fileset.toSource { inherit root fileset; };
-      files = ext: lib.fileset.fileFilter (file: file.hasExt ext) root;
-      nixSource = source (lib.fileset.difference (files "nix") ../.tack/default.nix);
+      files = ext: lib.fileset.fileFilter (file: file.hasExt ext);
+      nixSource = source (lib.fileset.difference (files "nix" root) ../.tack/default.nix);
       workflows = source (
         lib.fileset.unions [
           ../.github/workflows
@@ -23,9 +23,8 @@
       );
       pythonSource = source (
         lib.fileset.unions [
-          (files "py")
-          ../installer/host.json
-          ../installer/state.json
+          (files "py" root)
+          (files "json" ../installer)
           ../pyproject.toml
         ]
       );

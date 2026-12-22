@@ -39,7 +39,6 @@ let
         };
       } [ ] [ "probe" ])
     ];
-    home-manager.users.alice.xdg.dataHome = "/home/alice/.data";
   };
   host = mkTestHost "atlas" [
     desktop
@@ -75,7 +74,7 @@ in
     host = enabled;
     inherit
       config
-      mkTestHost
+      minimal
       lib
       pkgs
       ;
@@ -100,6 +99,11 @@ in
     assert !(installable { users.users.alice.hashedPassword = "!"; });
     assert !(installable { users.users.bob.isNormalUser = true; });
     assert !(installable { users.users.alice.name = "other"; });
+    assert !(installable { users.users.alice.homeMode = "0750"; });
+    assert
+      !(installable {
+        systemd.tmpfiles.settings.preservation."/persist/home/alice".d.mode = lib.mkForce "0750";
+      });
     assert !(installable { users.users.alice.extraGroups = lib.mkForce [ ]; });
     assert !(installable { security.sudo-rs.wheelNeedsPassword = false; });
     assert !(installable { security.sudo-rs.defaultOptions = [ "NOPASSWD" ]; });

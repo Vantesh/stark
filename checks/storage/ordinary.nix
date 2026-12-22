@@ -7,6 +7,7 @@ let
   host = mkTestHost "ordinary" [
     ({ profiles, ... }: {
       imports = [ profiles.desktop ];
+      users.users.alice.homeMode = "0750";
       services.openssh.enable = true;
       fileSystems = {
         "/" = {
@@ -41,6 +42,7 @@ assert
 assert !lib.any (mount: lib.hasPrefix "/home/" mount.where) config.systemd.mounts;
 assert !(config.boot.initrd.systemd.services ? restore-identity);
 assert !(config.systemd.services ? save-accounts || config.systemd.timers ? stark-snapshots);
-assert !(config.environment.etc ? "stark/home-preview.json");
+assert !(config.environment.etc ? "stark/home-state.json");
+assert config.services.openssh.hostKeys != [ ];
 assert lib.all (key: lib.hasPrefix "/etc/ssh/" key.path) config.services.openssh.hostKeys;
 builtins.seq config.system.build.toplevel.drvPath pkgs.emptyFile

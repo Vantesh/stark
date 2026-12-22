@@ -1,9 +1,9 @@
 {
-  flake.modules.homeManager.desktop = {
+  flake.modules.homeManager.desktop = { lib, ... }: {
     xdg.mimeApps.enable = true;
     xdg.userDirs = {
       enable = true;
-      createDirectories = true;
+      createDirectories = lib.mkDefault true;
     };
   };
 

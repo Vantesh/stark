@@ -10,14 +10,13 @@
     snapshot_dir /.snapshots/auto
     snapshot_preserve_min latest
     snapshot_preserve 2h 6d 1w
-    subvolume /home
     subvolume /persist
   '';
 
   systemd.services.stark-snapshots = {
-    description = "Snapshot home and persistent state";
+    description = "Snapshot persistent state";
     startAt = "hourly";
-    unitConfig.RequiresMountsFor = "/home /persist /.snapshots";
+    unitConfig.RequiresMountsFor = "/persist /.snapshots";
     serviceConfig = {
       Type = "oneshot";
       ExecStart = "${pkgs.btrbk}/bin/btrbk run";

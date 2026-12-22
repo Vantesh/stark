@@ -1,0 +1,4 @@
+{
+  "directories": { ".config/keep-test": "0500" },
+  "files": { ".config/keep-file": "0400" }
+}

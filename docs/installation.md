@@ -9,20 +9,19 @@
 ## Requirements
 
 - An x86-64 machine with UEFI, internet access and a [NixOS installer USB](https://nixos.org/download/).
-- A drive with at least 52 GiB plus [swap](storage.md#swap-and-hibernation).
-  Without hibernation, swap is the size of RAM up to 8 GiB.
-
-The installer requires [Stark’s disk layout](storage.md#disk-layout).
+- A standalone drive with at least 52 GiB plus [swap](storage.md#swap-and-hibernation).
+  Choose hibernation before installing. It requires swap the size of RAM;
+  otherwise the installer caps swap at 8 GiB.
+- Use [Stark’s disk layout](storage.md#disk-layout). For custom mounts,
+  follow the [manual installation notes](configuration.md#profiles).
 
 ## Boot from USB
 
-Disable Secure Boot and boot the USB in UEFI mode.
-Connect to the internet. If you’re reinstalling, leave the
-encrypted drive locked.
+Disable Secure Boot, boot the USB in UEFI mode and connect to the internet.
+If reinstalling, leave the encrypted drive locked.
 
-Choose a standalone drive. Stark rejects detected LVM, ZFS and RAID members
-and requires a valid single-device superblock for any visible Btrfs filesystem.
-Disconnecting the other drives doesn’t remove a drive from an array.
+Don’t select a member of an array, LVM group or ZFS pool, even if the
+other drives are disconnected. Visible Btrfs filesystems must be single-device.
 
 Stark needs the names `pool` and `cryptroot` for the new drive. Disconnect
 unrelated drives using either name. Run `sudo vgs` and **stop if it fails
@@ -36,25 +35,25 @@ On the NixOS live system, run:
 nix --extra-experimental-features 'nix-command flakes' run github:Vantesh/stark#install
 ```
 
-With flakes enabled, use `nix run github:Vantesh/stark#install`.
-Stark uses the exact revision Nix fetched.
-
 ## Choose a host
 
-Enter the number of a saved host, or `n` to create a desktop host.
-For a new host, enter a permanent hostname and [login name](configuration.md#installation-identity).
-[Partition labels depend on the hostname](configuration.md#hostnames-and-partition-labels).
+Select a saved host only if it matches your hardware and identity.
+Otherwise enter `n` to create a desktop host. Choose a permanent
+[hostname](configuration.md#hostnames-and-partition-labels) and
+[login name](configuration.md#installation-identity).
 
-To [customize a host](configuration.md#hosts) first, use a trusted checkout
-on `main`. Generate the files with `nix run .#install -- --local . --generate friday`,
-review `hosts/friday/` and run `git add -N PATH` for any extra files you
-create. Install with
-`nix run .#install -- --local . --host friday`.
-Stark uses local `main` plus the new host. Commit changes to existing hosts first.
+### Customize before installing
+
+With flakes enabled, use a trusted checkout on `main` instead of the
+remote installer. Stark installs local `main` plus the new host.
+Commit changes to existing hosts first.
+
+1. Run `nix run .#install -- --local . --generate friday`.
+2. [Edit the host](configuration.md#hosts) in `hosts/friday/`. Run
+   `git add -N PATH` for any extra files you create.
+3. Run `nix run .#install -- --local . --host friday`.
 
 ## Install the system
-
-Stark requires a [working administrator account](configuration.md#installation-identity).
 
 1. Select the drive.
 2. Enter your login password and confirm it.
@@ -62,17 +61,14 @@ Stark requires a [working administrator account](configuration.md#installation-i
    confirm that Stark can erase the entire drive.
 4. Enter the LUKS passphrase twice. You’ll use it to unlock the drive.
 
-Stark shows live build output and finishes without further setup
-prompts. If installation stops after formatting starts, inspect the drive
-before retrying. See [recovery from USB](recovery.md#inspect-from-a-live-usb).
-
-When installation completes, run `sudo reboot`.
+If installation stops after formatting starts, [inspect the drive](recovery.md#inspect-from-a-live-usb)
+before retrying.
 
 ## First boot
 
-Reboot with Secure Boot **off** and remove the USB as the machine restarts.
-Unlock the drive and log in. Use your login password for `sudo`, including
-`sudo -i` and `sudo su`. The root password is locked.
+After installation succeeds, run `sudo reboot` with Secure Boot **off**.
+Remove the USB as the machine restarts. Unlock the drive and log in.
+Use your login password for `sudo`. Keep the checkout at `~/Projects/stark`.
 
 For [recovery](recovery.md#identify-the-drive), save the drive model and
 serial number **off this machine**, along with the UUID of the `crypto_LUKS`
@@ -82,12 +78,9 @@ partition directly above `cryptroot`:
 lsblk -o NAME,PATH,MODEL,SERIAL,SIZE,FSTYPE,UUID,MOUNTPOINTS
 ```
 
-On hosts using `profiles.secrets`, including Jarvis, restore the
-[private age key](secrets.md#restore-the-private-age-key) to
-`/var/lib/nix-secrets/key.txt` before the first rebuild.
-
-If your host uses Lanzaboote, see [Secure Boot and TPM2 unlock](secure-boot.md)
-for the first rebuild and key enrollment.
+Before rebuilding, [restore the age key](secrets.md#restore-the-private-age-key)
+if using `profiles.secrets` and [prepare signing keys](secure-boot.md)
+if using Lanzaboote. Jarvis requires both.
 
 ### Save a new host
 
@@ -98,9 +91,7 @@ Git identity before committing:
 ```sh
 git config --global user.name "Your Name"
 git config --global user.email "you@example.org"
-```
 
-```sh
 cd ~/Projects/stark
 git diff --cached
 git commit -m "feat(hosts): add friday"

@@ -10,10 +10,6 @@
         ../modules/system/storage/snapshots.nix
       ];
 
-      boot.tmp = {
-        useTmpfs = true;
-        tmpfsSize = "4G";
-      };
       boot.zswap.enable = lib.mkDefault true;
       systemd.sleep.settings.Sleep.AllowHibernation = lib.mkDefault false;
 

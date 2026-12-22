@@ -1,75 +1,84 @@
 import json
-import subprocess
 from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
 
 
-@pytest.mark.parametrize(
-    ("wrong", "message"),
-    [
-        ("root", "Wrong mount: /target"),
-        ("home", "Wrong mount: /target/home"),
-        ("nix", "Wrong mount: /target/nix"),
-        ("other_pool", "Unexpected pool volume at /target/home"),
-        ("boot", "/dev/vdb1 is not on the selected drive"),
-        ("pool", "pool-root is not on the selected drive"),
-        ("swap", "/dev/pool/swap is not on the selected drive"),
-        ("unencrypted", "/dev/pool/swap is not on the selected drive"),
-        ("label", "pool-root is not on the selected drive"),
-        ("mapper", "Expected active swap"),
-        ("inactive", "Expected active swap"),
-    ],
-)
-def test_storage_rejects_incorrect_mounts(installer, tmp_path, monkeypatch, wrong, message):
+def test_storage_requires_selected_pool(installer, tmp_path, monkeypatch, probe_output):
     pool = tmp_path / "pool-root"
     pool.touch()
     monkeypatch.setattr(installer.seed, "POOL_DEVICE", pool)
-    esp = "/dev/vdb1" if wrong == "boot" else "/dev/vda1"
+    esp = "/dev/vda1"
+    swap = installer.seed.SWAP_DEVICE
     mounts = {
         "/target": "tmpfs / tmpfs",
-        "/target/home": f"btrfs /@home {pool}",
-        "/target/nix": f"btrfs /@nix {pool}",
         "/target/boot": f"vfat / {esp}",
     }
-    faults = {
-        "root": {"/target": f"btrfs / {pool}"},
-        "home": {"/target/home": mounts["/target/nix"]},
-        "nix": {"/target/nix": mounts["/target/home"]},
-        "other_pool": {"/target/home": f"btrfs /@home {Path(__file__)}"},
-    }
-    mounts.update(faults.get(wrong, {}))
     selected = {"type": "disk", "maj:min": "252:0", "disk-seq": 1}
-    other = {"type": "disk", "maj:min": "252:16", "disk-seq": 2}
     labels = {"ESP": "atlas-esp", "luks": "atlas-luks"}
     crypt = {"type": "crypt", "maj:min": "253:0"}
     luks = {"type": "part", "partlabel": labels["luks"]}
-    swap = {"type": "lvm", "mountpoints": [None] if wrong == "inactive" else ["[SWAP]"]}
-    # Even the other drive has plausible labels and the expected encryption stack.
+    active = {"type": "lvm", "mountpoints": ["[SWAP]"]}
     chains = {
-        esp: [{"type": "part", "partlabel": labels["ESP"]}, other if wrong == "boot" else selected],
-        str(pool): [{"type": "lvm"}, crypt, luks, other if wrong == "pool" else selected],
-        installer.seed.SWAP_DEVICE: [swap, crypt, luks, other if wrong == "swap" else selected],
+        esp: [{"type": "part", "partlabel": labels["ESP"]}, selected],
+        pool: [{"type": "lvm"}, crypt, luks, selected],
+        swap: [active, crypt, luks, selected],
     }
-    if wrong == "unencrypted":
-        chains[installer.seed.SWAP_DEVICE].remove(crypt)
-    if wrong == "mapper":
-        chains[installer.seed.SWAP_DEVICE][1] = {"type": "crypt", "maj:min": "253:1"}
-    if wrong == "label":
-        luks["partlabel"] = "other-luks"
+    target = tmp_path / "target"
+    volumes = {
+        "/nix": "@nix",
+        "/persist": "@persist",
+        "/var/tmp": "@tmp",
+        "/var/log": "@log",
+        "/var/cache": "@cache",
+        "/.snapshots": "@snapshots",
+    }
+    for mount, name in volumes.items():
+        (target / mount[1:]).mkdir(parents=True)
+        mounts[f"/target{mount}"] = f"btrfs /{name} {pool}"
 
-    def probe(args, **kwargs):
-        if args[0] == "findmnt":
-            return mounts[str(args[args.index("-M") + 1])]
-        return json.dumps({"blockdevices": chains[args[-1]]})
+    def prepare(mounts, chains):
+        def probe(*args):
+            if args[0] == "findmnt":
+                return mounts[str(args[args.index("-M") + 1]).removeprefix(str(tmp_path))]
+            return json.dumps({"blockdevices": chains[args[-1]]})
 
-    installer.TARGET = Path("/target")
-    installer.run = Mock()
-    monkeypatch.setattr(subprocess, "run", Mock())
-    monkeypatch.setattr(subprocess, "check_output", probe)
-    with pytest.raises(ValueError, match=message):
-        installer.prepare_storage(selected, {"script": "disko", "labels": labels})
+        probe_output.side_effect = probe
+        installer.verify_mounts(target, selected, labels, volumes)
+
+    prepare(mounts, chains)
+    with pytest.raises(ValueError, match=r"Wrong mount: .*/target"):
+        prepare(mounts | {"/target": f"btrfs / {pool}"}, chains)
+    with pytest.raises(ValueError, match=r"Wrong mount: .*/target/persist"):
+        prepare(mounts | {"/target/persist": f"btrfs /@cache {pool}"}, chains)
+    marker = target / "var/log/.hidden"
+    marker.touch()
+    with pytest.raises(ValueError, match="Nonempty volume"):
+        prepare(mounts, chains)
+    installer.seed.check_target_mounts(target, volumes)
+    marker.unlink()
+    other_pool = tmp_path / "other-pool"
+    other_pool.touch()
+    with pytest.raises(ValueError, match="Unexpected pool volume"):
+        prepare(mounts | {"/target/nix": f"btrfs /@nix {other_pool}"}, chains)
+
+    # A second drive can have the same labels and encryption stack.
+    other = {"type": "disk", "maj:min": "252:16", "disk-seq": 2}
+    for device, chain in chains.items():
+        with pytest.raises(ValueError, match=f"{Path(device).name} is not on the selected drive"):
+            prepare(mounts, chains | {device: [*chain[:-1], other]})
+    with pytest.raises(ValueError, match="swap is not on the selected drive"):
+        prepare(mounts, chains | {swap: [active, luks, selected]})
+    other_mapper = crypt | {"maj:min": "253:1"}
+    with pytest.raises(ValueError, match="Expected active swap"):
+        prepare(mounts, chains | {swap: [active, other_mapper, luks, selected]})
+    inactive = active | {"mountpoints": [None]}
+    with pytest.raises(ValueError, match="Expected active swap"):
+        prepare(mounts, chains | {swap: [inactive, crypt, luks, selected]})
+    luks["partlabel"] = "other-luks"
+    with pytest.raises(ValueError, match="pool-root is not on the selected drive"):
+        prepare(mounts, chains)
 
 
 def test_recipe_install_and_build_scratch_use_target(installer, tmp_path):
@@ -85,10 +94,19 @@ def test_recipe_install_and_build_scratch_use_target(installer, tmp_path):
     assert f"build-dir = {tmp_path}/nix" in config.splitlines()
 
 
-def test_manifest_mismatch_stops_before_seeding(installer, probe_output, tmp_path):
-    plan = {"system": "/nix/store/system", "manifest": '{"/srv": "0700"}'}
-    probe_output.return_value = '{"/srv": "0755"}'
+@pytest.mark.parametrize(
+    "profile,volume,error",
+    [
+        ("/nix/store/other", "@persist", "profile differs"),
+        ("/nix/store/system", "@other", "manifest differs"),
+    ],
+)
+def test_install_mismatch_stops_before_seeding(
+    installer, probe_output, tmp_path, profile, volume, error
+):
+    plan = {"system": "/nix/store/system", "manifest": {"mounts": {"/persist": "@persist"}}}
+    probe_output.side_effect = [profile, json.dumps({"mounts": {"/persist": volume}})]
     installer.run = Mock()
-    with pytest.raises(ValueError, match="manifest differs"):
+    with pytest.raises(ValueError, match=error):
         installer.seed_system(tmp_path, plan, tmp_path, "$y$j9T$salt$hash")
     installer.run.assert_not_called()

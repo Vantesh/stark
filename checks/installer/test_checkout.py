@@ -142,15 +142,16 @@ def test_checkout_uses_main_plus_new_host_and_never_overwrites(
         assert added
         assert (source / policy).read_bytes() == policy.read_bytes()
         monkeypatch.setattr(subprocess, "Popen", extract)
-        installer.deliver_checkout("/target", "alice", clone)
         checkout = tmp_path / "Projects/stark"
+        checkout.parent.mkdir()
+        installer.deliver_checkout("/target", "alice", clone, checkout)
         assert (checkout / saved_host / "default.nix").read_text() == "{}\n"
         assert valid_host(checkout / new)
         assert (checkout / policy).read_bytes() == policy.read_bytes()
         assert not (checkout / "private").exists()
         (checkout / "keep").touch()
         with pytest.raises(subprocess.CalledProcessError):
-            installer.deliver_checkout("/target", "alice", clone)
+            installer.deliver_checkout("/target", "alice", clone, checkout)
         assert (checkout / "keep").exists()
         checkout.parent.rename(tmp_path / "saved")
         outside = tmp_path / "elsewhere"
@@ -158,5 +159,5 @@ def test_checkout_uses_main_plus_new_host_and_never_overwrites(
         checkout.parent.symlink_to(outside)
         # The receiver may reject the path before the archive finishes streaming.
         with pytest.raises((subprocess.CalledProcessError, BrokenPipeError)):
-            installer.deliver_checkout("/target", "alice", clone)
+            installer.deliver_checkout("/target", "alice", clone, checkout)
         assert not (outside / "stark").exists()

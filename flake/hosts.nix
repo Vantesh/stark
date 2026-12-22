@@ -79,7 +79,14 @@ in
 {
   systems = [ system ];
   _module.args.mkHost = mkHost;
-  flake.nixosConfigurations = lib.mapAttrs (name: _: mkHost name [ (hostsDir + "/${name}") ]) (
-    lib.filterAttrs isHost hosts
-  );
+  flake.nixosConfigurations = lib.mapAttrs (
+    name: _:
+    let
+      host = hostsDir + "/${name}";
+    in
+    mkHost name [
+      host
+      (import ./keep.nix host)
+    ]
+  ) (lib.filterAttrs isHost hosts);
 }

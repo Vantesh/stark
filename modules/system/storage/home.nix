@@ -2,102 +2,159 @@
 let
   inherit (config.stark) user;
   home = config.home-manager.users.${user};
-  inherit (home.persist) directories files;
-  inherit (home.xdg) configHome dataHome stateHome;
+  inherit (home.persist) directories files modes;
+  inherit (home.xdg)
+    configHome
+    dataHome
+    stateHome
+    cacheHome
+    ;
   paths = directories ++ files;
-  enabled = config.home-manager.users ? ${user};
-  xdgRoots = [
+  roots = [
     configHome
     dataHome
     stateHome
   ];
-  prefix = "${home.home.homeDirectory}/";
-  # Temporary mounts must not hide the cache bind mount or the installed checkout.
-  disjoint = xdgRoots ++ [
-    "${prefix}.cache"
-    "${prefix}${(lib.importJSON ../../../installer/host.json).checkout}"
+  loginHome = config.users.users.${user}.home;
+  cache = relative cacheHome;
+  prefix = "${loginHome}/";
+  personal = [
+    "desktop"
+    "documents"
+    "download"
+    "music"
+    "pictures"
+    "projects"
+    "publicShare"
+    "templates"
+    "videos"
   ];
-  overlaps = root: lib.count (other: lib.hasPrefix "${root}/" "${other}/") disjoint > 1;
-  roots =
-    assert !lib.any overlaps disjoint || throw "Overlapping home paths: ${toString disjoint}";
-    xdgRoots;
+  # Some programs write to fixed paths under HOME instead of consulting XDG.
+  bindings = map (key: baseNameOf home.xdg.userDirs.${key}) personal ++ [ ".ssh" ];
+  mountedDirs =
+    assert lib.length paths == lib.length (lib.unique paths) || throw "Duplicate home state path";
+    bindings ++ map checkedAppPath directories;
+  mountedFiles = map checkedAppPath files;
   safe = part: part != "." && part != ".." && builtins.match "[a-zA-Z0-9_.+-]+" part != null;
   relative =
     path:
-    if
-      !lib.hasPrefix prefix path || !lib.all safe (lib.splitString "/" (lib.removePrefix prefix path))
-    then
+    let
+      name = lib.removePrefix prefix path;
+    in
+    if !lib.hasPrefix prefix path || !lib.all safe (lib.splitString "/" name) then
       throw "Unsafe home state path: ${path}"
     else
-      lib.removePrefix prefix path;
-  check =
+      name;
+  checkedAppPath =
     path:
-    if
-      !(lib.any (root: lib.hasPrefix "${root}/" path) roots)
-      || lib.any (other: lib.hasPrefix "${other}/" path) paths
-    then
+    let
+      below = parent: lib.hasPrefix "${parent}/" path;
+    in
+    if !lib.any below roots || lib.any below paths then
       throw "Invalid or overlapping home state path: ${path}"
     else
       relative path;
-  policy = lib.optionalAttrs enabled {
-    ${user} =
-      assert lib.length paths == lib.length (lib.unique paths) || throw "Duplicate home state path";
-      {
-        home = home.home.homeDirectory;
-        directories = map (path: {
-          directory = check path;
-          mode = "0700";
-        }) directories;
-        files = map (path: {
-          file = check path;
-          mode = "0600";
-        }) files;
-      };
-  };
 in
 {
-  preservation.preserveAt."/persist".users = policy;
-  systemd = lib.mkIf enabled {
-    targets.local-fs.unitConfig.RequiresMountsFor = directories;
+  assertions = [
+    {
+      assertion = loginHome == "/home/${user}";
+      message = "Stark storage requires the login home to be /home/${user}.";
+    }
+    {
+      assertion = lib.all (mode: mode == "700" || mode == "0700") [
+        config.users.users.${user}.homeMode
+        config.systemd.tmpfiles.settings.preservation."/persist${loginHome}".d.mode
+      ];
+      message = "Stark requires 0700 on both ${loginHome} and /persist${loginHome}.";
+    }
+  ];
+  home-manager.users.${user} = { options, ... }: {
+    # Keep Home Manager's names on one mount for renames and per-volume Trash.
+    xdg.userDirs = lib.genAttrs personal (key: "/persist${options.xdg.userDirs.${key}.default}") // {
+      enable = true;
+      setSessionVariables = true;
+      # Preservation mounts these before Home Manager activation.
+      createDirectories = false;
+    };
+  };
+  preservation.preserveAt = {
+    "/persist".users.${user} = {
+      commonMountOptions = [ "x-gvfs-hide" ];
+      directories = map (directory: {
+        inherit directory;
+        mode = modes.${directory} or "0700";
+      }) mountedDirs;
+      files = map (file: {
+        inherit file;
+        mode = modes.${file} or "0600";
+      }) mountedFiles;
+    };
+    "/var/cache".users.${user} = {
+      commonMountOptions = [ "x-gvfs-hide" ];
+      directories = [
+        {
+          directory = cache;
+          mode = "0700";
+        }
+      ];
+    };
+  };
+  systemd = {
+    targets.local-fs.unitConfig.RequiresMountsFor = [
+      cacheHome
+    ]
+    ++ map (name: prefix + name) mountedDirs;
     targets.sysinit.unitConfig.RequiresMountsFor = files;
     # Preservation otherwise changes intermediate directories to 0755.
-    tmpfiles.settings.preservation = lib.genAttrs roots (_: {
+    tmpfiles.settings.preservation = lib.genAttrs ([ (dirOf dataHome) ] ++ roots) (_: {
       d = {
         inherit user;
         mode = lib.mkForce "0700";
       };
     });
   };
-  # Set up empty roots before Preservation mounts their durable children.
-  boot.initrd.systemd.services.restore-identity.script = lib.mkIf enabled (
-    lib.mkAfter ''
-      uid=$(stat -c %u "$home")
-      gid=$(stat -c %g "$home")
-      shopt -s nullglob dotglob
-      for path in ${lib.escapeShellArgs (map relative roots)}; do
-        dir=$home
-        IFS=/ read -ra parts <<< "$path"
-        for part in "''${parts[@]}"; do
-          dir="$dir/$part"
-          if [[ -L $dir || ( -e $dir && ! -d $dir ) ]]; then
-            fail "Unsafe XDG path: $dir"
-          fi
-          if [[ ! -d $dir ]]; then
-            mkdir -m 0700 "$dir"
-            chown "$uid:$gid" "$dir"
-          fi
-        done
-        entries=("$dir"/*)
-        (( ''${#entries[@]} == 0 )) || fail "Nonempty XDG root: $dir"
-        mount -t tmpfs -o "uid=$uid,gid=$gid,mode=0700,nosuid,nodev" tmpfs "$dir"
+  boot.initrd.systemd.services.restore-identity.script = lib.mkAfter ''
+    user=${lib.escapeShellArg user}
+    home=${lib.escapeShellArg (lib.removePrefix "/" loginHome)}
+    data="persist/$home"
+    cacheHome="var/cache/$home"
+    while IFS=: read -r name _ uid gid _; do
+      [[ $name == "$user" ]] && break
+    done < etc/passwd
+    [[ $name == "$user" && $uid =~ ^[1-9][0-9]*$ && $gid =~ ^[0-9]+$ ]] || fail "Missing login account"
+    test -d "$data" || fail "Missing $data"
+    for path in "$data" "$cacheHome" "$cacheHome/${cache}"; do
+      test "$(realpath -m "$path")" = "/sysroot/$path" || fail "Unsafe $path"
+      [[ ! -e $path ]] && continue
+      test -d "$path" && test "$(stat -c %u:%a "$path")" = "$uid:700" || fail "Unsafe $path"
+    done
+    # Allow traversal to private homes and Trash, not to system state.
+    chmod 0700 persist/etc persist/var
+    chmod 0711 persist persist/home
+    # systemd creates missing bind sources. Reject symlinks before mounting them.
+    for path in ${lib.escapeShellArgs (lib.sort builtins.lessThan (mountedDirs ++ mountedFiles))}; do
+      while [[ $path == */* ]]; do
+        [[ ! -L $data/$path ]] || fail "Unsafe bind source: $data/$path"
+        path=''${path%/*}
       done
-    ''
-  );
-  environment.etc."stark/home-preview.json".text = builtins.toJSON (
-    lib.optionalAttrs enabled {
-      roots = map relative roots;
-      generated = map (f: f.target) (lib.filter (f: f.enable) (lib.attrValues home.home.file));
-    }
-  );
-  environment.etc."stark/home-state.json".text = builtins.toJSON { users = policy; };
+      [[ ! -L $data/$path && ( ! -e $data/$path || -d $data/$path ) ]] || fail "Unsafe $data/$path"
+    done
+    # System tmpfiles expands %U to root, not the restored login UID.
+    trash="/sysroot/persist/.Trash-$uid"
+    systemd-tmpfiles --create - <<EOF
+    d $trash 0700 $uid $gid -
+    EOF
+    [[ -d $trash && ! -L $trash && $(stat -c %u:%a "$trash") == "$uid:700" ]] || fail "Unsafe $trash"
+  '';
+  environment.etc."stark/home-state.json".text = builtins.toJSON {
+    home = loginHome;
+    directories = mountedDirs;
+    files = mountedFiles;
+    inherit cache;
+    roots = map relative roots;
+    generated = map (f: f.target) (lib.filter (f: f.enable) (lib.attrValues home.home.file));
+    shared = map relative (home.lib.stark.noctaliaShared or [ ]);
+    templates = map relative (home.lib.stark.noctaliaOutputs or [ ]);
+  };
 }

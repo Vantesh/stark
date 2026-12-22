@@ -27,6 +27,8 @@ let
           disko.devices.lvm_vg.pool.lvs.swap.size = "${toString ramGiB}G";
           networking.hostName = "atlas";
           home-manager = {
+            # Match the generated host's bind sources in the offline initrd.
+            users.alice.persist.directories = [ "/home/alice/.config/example" ];
             useGlobalPkgs = true;
             useUserPackages = true;
             sharedModules = [
@@ -261,23 +263,45 @@ pkgs.testers.runNixOSTest {
       test -d ".$system"
       test ! -e "$system"
       test "$(findmnt -nr -M "$PWD" -o FSTYPE)" = tmpfs
-      for path in persist var/tmp var/log var/cache .snapshots; do
-        if mountpoint -q "$path"; then exit 1; fi
-      done
       touch etc/seed
       mount --mkdir -o subvolid=5 /dev/pool/root /mnt
+      check_mount() {
+        test "$(findmnt -nr -M "$1" -o FSTYPE,FSROOT)" = "btrfs /@$2"
+        test "$1" -ef "/mnt/@$2"
+        test "$(stat -c %u:%g:%a "$1")" = "0:0:$3"
+        options=$(findmnt -nr -M "$1" -o OPTIONS | tr , '\n')
+        echo "$options" | grep -Fx rw
+        echo "$options" | grep -Fx noatime
+        echo "$options" | grep -Ex 'compress=zstd(:[0-9]+)?'
+        if echo "$options" | grep -Eq '^discard(=|$)'; then exit 1; fi
+      }
+      check_mount nix nix 755
+      check_mount persist persist 700
+      check_mount var/tmp tmp 1777
+      check_mount var/log log 755
+      check_mount var/cache cache 755
+      check_mount .snapshots snapshots 700
+      test -f home/alice/.config/temporary
+      test ! -e persist/home/alice/.config/temporary
+      test ! -e persist/var/lib/nixos/declarative-users
+      test ! -e persist/var/lib/nixos/declarative-groups
+      for file in etc/subuid etc/subgid var/lib/nixos/{uid-map,gid-map,auto-subuid-map}; do
+        cmp "$file" "persist/$file"
+        grep -Fx "$file" persist/.required
+      done
       cd /mnt
-      test "$(echo @*)" = "@cache @home @log @nix @persist @snapshots @tmp"
+      test "$(echo @*)" = "@cache @log @nix @persist @snapshots @tmp"
+      test "$(stat -c %a @persist/home/alice)" = 700
     """, timeout=timedelta(minutes=15))
     def identity(prefix: str) -> str:
         return f"cat {prefix}/etc/machine-id; grep '^alice:' {prefix}/etc/passwd {prefix}/etc/shadow -h | sha256sum"
 
-    live.succeed("test ! -e /mnt/@home/alice/.local/state", "test -d /mnt/@persist/home/alice/.local/state/nix")
+    live.succeed("test -d /mnt/@persist/home/alice/Projects/stark/.git")
     seeded = live.succeed(identity("/mnt/@persist"))
     live.succeed("umount /mnt")
+    live.shutdown()
     previous = live
     for current, marker in [(first, "seed"), (second, "first")]:
-        previous.shutdown()
         (previous.state_dir / "empty0.qcow2").rename(current.state_dir / "empty0.qcow2")
         current.start()
         current.wait_for_unit("multi-user.target", timeout=timedelta(seconds=90))
@@ -296,20 +320,38 @@ pkgs.testers.runNixOSTest {
           echo 'Test-guest-782!' | pamtester login alice authenticate acct_mgmt
           grep '^install:' /run/current-system/stark-source
           test "$(findmnt -nr -M / -o FSTYPE)" = tmpfs
-          test "$(findmnt -nr -M /tmp -o FSTYPE)" = tmpfs
-          test "$(findmnt -nr -M /home -o FSROOT)" = /@home
+          for path in /home /tmp; do
+            test "$(findmnt -nr -T "$path" -o TARGET)" = /
+          done
+          for path in /tmp /var/tmp; do
+            test "$(stat -c %u:%g:%a "$path")" = 0:0:1777
+          done
+          test "$(findmnt -nr -M /home/alice/Projects -o FSROOT)" = /@persist/home/alice/Projects
+          test "$(findmnt -nr -M /home/alice/.ssh -o FSROOT)" = /@persist/home/alice/.ssh
+          test "$(findmnt -nr -M /home/alice/.config/example -o FSROOT)" = /@persist/home/alice/.config/example
+          test "$(stat -c %U:%a /home/alice)" = alice:700
+          findmnt -snr -M /persist -o OPTIONS | tr , '\\n' | grep -Fx x-gvfs-trash
+          for option in nodev nosuid; do
+            findmnt -nr -M / -o OPTIONS | tr , '\\n' | grep -Fx "$option"
+          done
           test "$(findmnt -nr -M /nix -o FSROOT)" = /@nix
           test "$(findmnt -nr -M /persist -o FSROOT)" = /@persist
           test "$(findmnt -nr -M /var/tmp -o FSROOT)" = /@tmp
           test "$(findmnt -nr -M /var/log -o FSROOT)" = /@log
           test "$(findmnt -nr -M /var/cache -o FSROOT)" = /@cache
-          test "$(findmnt -nr -M /home/alice/.cache -o FSROOT)" = /@cache/users/alice
-          for path in .config --help .local/state; do
-            test "$(findmnt -nr -M /home/alice/$path -o FSTYPE)" = tmpfs
+          test "$(findmnt -nr -M /home/alice/.cache -o FSROOT)" = /@cache/home/alice/.cache
+          for path in .config .local/share .local/state; do
+            test "$(findmnt -nr -T /home/alice/$path -o FSTYPE)" = tmpfs
           done
           test /home/alice/.local/state/nix -ef /persist/home/alice/.local/state/nix
           test /home/alice/.local/state/bash/history -ef /persist/home/alice/.local/state/bash/history
           test ! -e /home/alice/.config/session
+          systemctl is-active --quiet home-manager-alice.service
+          grep -Fx fixture /home/alice/.config/generated
+          test ! -L /persist/home/alice/.config/generated
+          test ! -e /persist/home/alice/.config/temporary
+          grep -w alice /var/lib/nixos/declarative-users
+          grep -w wheel /var/lib/nixos/declarative-groups
           test "$(findmnt -nr -M /.snapshots -o FSROOT)" = /@snapshots
           test "$(stat -c %U:%a /home/alice/.cache)" = alice:700
           test "$(stat -c %u:%g:%a /.snapshots)" = 0:0:700
@@ -317,11 +359,9 @@ pkgs.testers.runNixOSTest {
           test "$(readlink -f /dev/pool/swap)" = "$(readlink -f $(swapon --noheadings --show=NAME))"
           swap=$(lsblk -bdno SIZE /dev/pool/swap)
           test "$swap" = "${toString (ramGiB * 1024 * 1024 * 1024)}"
-          test "$(jq -e .swapBytes /persist/installation.json)" = "$swap"
-          grep -q '"/var/lib/nixos"' /etc/stark/persistence.json
           test -s /persist/.required
           while read -r path; do test -s "/persist/$path"; done </persist/.required
-          cd /home/alice/Projects/stark
+          cd /persist/home/alice/Projects/stark
           src=/run/current-system/src
           test -L "$src"
           test ! -e "$src/.git"
@@ -348,7 +388,15 @@ pkgs.testers.runNixOSTest {
             current.execute("systemctl hibernate >&2 &", check_return=False)
             current.wait_for_shutdown(timeout=timedelta(seconds=90))
             current.start()
-            current.succeed("test -f /etc/first", "test -f /home/alice/.config/session")
+            current.wait_for_console_text("PM: Image loading done", timeout=timedelta(seconds=90))
+            current.wait_for_console_text("Resumed with both tmpfs markers", timeout=timedelta(seconds=90))
+            current.wait_for_shutdown(timeout=timedelta(seconds=90))
         previous = current
+    second.succeed("chmod 0755 /persist/home/alice")
+    second.shutdown()
+    second.start()
+    second.wait_for_console_text("Unsafe persist/home/alice", timeout=90)
+    second.wait_for_console_text("Reached target Emergency Mode", timeout=60)
+    second.crash()
   '';
 }

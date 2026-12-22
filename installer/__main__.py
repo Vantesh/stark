@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import TypedDict
 
 from installer import seed, ui
-from installer.hosts import CHECKOUT, NIX, create_host, require_host, saved_hosts
+from installer.hosts import NIX, create_host, require_host, saved_hosts
 
 GIB = 1024**3
 ROOT = Path(__file__).resolve().parents[1]
@@ -36,15 +36,19 @@ Disk = TypedDict(
 )
 
 
+class Manifest(TypedDict):
+    mounts: dict[str, str]
+
+
 class Plan(TypedDict):
     user: str
+    checkout: str
     substituters: list[str]
     keys: list[str]
     target: str
     system: str
     derivation: str
-    manifest: str
-    homeRoots: list[str]
+    manifest: Manifest
     script: str
     prepare: str
     sizesGiB: dict[str, int]
@@ -266,7 +270,8 @@ def validate_plan(disk: Path, plan: Plan):
     esp, swap, minimum = sizes["esp"], sizes["swap"], sizes["minimum"]
     if not all(type(n) is int and n > 0 for n in (esp, swap, minimum)) or minimum <= esp + swap:
         raise ValueError("Invalid install plan sizes in GiB.")
-    seed.persistence_directories(plan["manifest"])
+    if not plan["manifest"].get("mounts"):
+        raise ValueError("Missing installation mounts")
     return esp, swap, minimum
 
 
@@ -357,24 +362,20 @@ def checkout_archive(host_dir: Path):
         yield source, checkout, added_host
 
 
-def deliver_checkout(target: Path, user: str, checkout: Path):
+def deliver_checkout(target: Path, user: str, checkout: Path, destination: Path):
     # Extract as the installed user, then publish without replacing an existing checkout.
     script = """\
 set -eu
-cd "$HOME"
-while (( $# > 1 )); do
-    test ! -L "$1"
-    mkdir -p -- "$1"
-    cd -- "$1"
-    shift
-done
+cd -P -- "$1"
+test "$PWD" = "$1"
 stage=$(mktemp -d .stark.XXXXXX)
 trap 'rm -rf -- "$stage"' EXIT
 tar -xf - -C "$stage"
-mv -T --update=none-fail -- "$stage" "$1"
+mv -T --update=none-fail -- "$stage" "$2"
 """
+    parent = str(destination.parent)
     command = "PATH=/nix/var/nix/profiles/system/sw/bin " + shlex.join(
-        ["runuser", "-u", user, "--", "bash", "-c", script, "deliver", *CHECKOUT.parts]
+        ["runuser", "-u", user, "--", "bash", "-c", script, "deliver", parent, destination.name]
     )
     args = ["sudo", "nixos-enter", "--silent", "--root", target, "-c", command]
     with subprocess.Popen(args, stdin=subprocess.PIPE) as extract:
@@ -387,7 +388,11 @@ mv -T --update=none-fail -- "$stage" "$1"
 
 
 def evaluate(source: Path, host: str, disk: Path) -> Plan:
-    for required in ("installer/seed.py", "installer/state.json"):
+    for required in (
+        "installer/seed.py",
+        "installer/state.json",
+        "installer/host.json",
+    ):
         if not (source / required).is_file():
             raise ValueError(f"Missing {required} on main. Update main before installing.")
     profile = f"{source}#nixosConfigurations.{host}"
@@ -426,6 +431,7 @@ def install(host: str, disk: Path, identity: Disk):
         ui.heading("Evaluate host configuration")
         plan = evaluate(source, host, disk)
         user = seed.login_name(plan["user"])
+        destination = seed.checkout_path(plan["checkout"])
         nix_config = "\n".join(
             [
                 "NIX_CONFIG=experimental-features = nix-command flakes",
@@ -441,12 +447,12 @@ def install(host: str, disk: Path, identity: Disk):
         ui.note("No more prompts expected. This can take a while.")
         install_system(TARGET, plan, nix_config)
         ui.heading("Deliver checkout")
-        deliver_checkout(TARGET, user, checkout)
+        deliver_checkout(TARGET, user, checkout, Path("/persist/home") / user / destination)
         ui.heading("Accounts and persistence")
         ui.note("Verify installed persistence manifest")
         seed_system(TARGET, plan, source, hashed)
         ui.heading(f"Installation complete  {ui.elapsed()}")
-        ui.fields(Host=host, Login=user, Checkout=f"~/{CHECKOUT}")
+        ui.fields(Host=host, Login=user, Checkout=f"~/{destination}")
         if generated:
             print(f"{host_dir}/ is staged in the installed checkout. Commit it when ready.")
         print("Remove the USB when restarting. Reboot when ready: sudo reboot")
@@ -465,15 +471,15 @@ def check_ancestry(device: str | Path, types: list[str], label: str, identity: D
     return chain
 
 
-def verify_mounts(target: Path, identity: Disk, labels: dict[str, str]):
-    device = seed.check_target_mounts(target)
+def verify_mounts(target: Path, identity: Disk, labels: dict[str, str], mounts: dict[str, str]):
+    seed.check_target_mounts(target, mounts, empty=True)
     esp = seed.mount_source(target / "boot", "vfat", "/")
     check_ancestry(esp, ["part", "disk"], labels["ESP"], identity)
     encrypted = ["lvm", "crypt", "part", "disk"]
-    pool = check_ancestry(device, encrypted, labels["luks"], identity)
+    pool = check_ancestry(seed.POOL_DEVICE, encrypted, labels["luks"], identity)
     swap = check_ancestry(seed.SWAP_DEVICE, encrypted, labels["luks"], identity)
     if pool[1]["maj:min"] != swap[1]["maj:min"] or swap[0]["mountpoints"] != ["[SWAP]"]:
-        raise ValueError("Expected active swap in the same encrypted pool as /nix and /home.")
+        raise ValueError("Expected active swap in the same encrypted pool as /nix.")
 
 
 def prepare_storage(identity: Disk, plan: Plan):
@@ -483,7 +489,7 @@ def prepare_storage(identity: Disk, plan: Plan):
     try:
         run("sudo", plan["script"], "--yes-wipe-all-disks")
         ui.note("Verify mounts, encrypted pool and active swap")
-        verify_mounts(TARGET, identity, plan["labels"])
+        verify_mounts(TARGET, identity, plan["labels"], plan["manifest"]["mounts"])
         ui.note("Storage ready, swap active")
     except (Exception, KeyboardInterrupt):
         # rmdir only succeeds if Disko left an empty, unmounted directory.
@@ -530,14 +536,12 @@ def install_system(target: Path, plan: Plan, nix_config: str):
 
 
 def seed_system(target: Path, plan: Plan, source: Path, hashed: str):
-    manifest = seed.output(
-        "sudo",
-        "chroot",
-        target,
-        "/nix/var/nix/profiles/system/sw/bin/cat",
-        plan["system"] + "/etc/stark/persistence.json",
-    )
-    if json.loads(manifest) != json.loads(plan["manifest"]):
+    profile = Path("/nix/var/nix/profiles/system")
+    chroot = ["sudo", "chroot", target]
+    if seed.output(*chroot, profile / "sw/bin/readlink", "-f", profile) != plan["system"]:
+        raise ValueError("Installed system profile differs from the plan.")
+    manifest = seed.output(*chroot, profile / "sw/bin/cat", profile / "etc/stark/system-state.json")
+    if json.loads(manifest) != plan["manifest"]:
         raise ValueError("Installed persistence manifest differs from the plan.")
     run(
         "sudo",
@@ -547,7 +551,7 @@ def seed_system(target: Path, plan: Plan, source: Path, hashed: str):
         plan["user"],
         target,
         manifest,
-        *plan["homeRoots"],
+        plan["checkout"],
         stdin=hashed,
     )
 

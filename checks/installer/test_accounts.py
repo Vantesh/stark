@@ -8,6 +8,26 @@ from installer import seed
 HASH = "$y$j9T$salt$fixture"
 
 
+def test_state_seed_copies_only_identity_without_overwriting(tmp_path):
+    persist = tmp_path / "persist"
+    directory = "var/lib/nixos"
+    uid_map = "var/lib/nixos/uid-map"
+    (tmp_path / directory).mkdir(parents=True)
+    (tmp_path / uid_map).write_text("alice")
+    (persist / directory).mkdir(parents=True)
+    (tmp_path / directory / "other").touch()
+    seed.copy_state(tmp_path, persist, [uid_map])
+    assert not (persist / directory / "other").exists()
+    (tmp_path / uid_map).write_text("other")
+    with pytest.raises(SystemExit, match="Collision"):
+        seed.copy_state(tmp_path, persist, [uid_map])
+    assert (persist / uid_map).read_text() == "alice"
+    (persist / uid_map).unlink()
+    (persist / uid_map).symlink_to(tmp_path / "outside")
+    with pytest.raises(SystemExit, match="Unsafe destination"):
+        seed.copy_state(tmp_path, persist, [uid_map])
+
+
 def test_login_name_length_limit():
     assert seed.login_name("a" * 31) == "a" * 31
     with pytest.raises(ValueError, match="Invalid login name"):

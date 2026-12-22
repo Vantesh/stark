@@ -6,25 +6,16 @@
   ...
 }:
 let
-  device = config.fileSystems."/home".device;
-  mountOptions = import ./mounts.nix;
-  volumes = {
-    "/persist" = "@persist";
-    "/var/tmp" = "@tmp";
-    "/var/log" = "@log";
-    "/var/cache" = "@cache";
-    "/.snapshots" = "@snapshots";
-  };
-  required = volumes // {
-    "/home" = "@home";
-    "/nix" = "@nix";
-  };
+  device = config.fileSystems."/nix".device;
+  inherit (config.disko.devices.lvm_vg.pool.lvs.root.content) subvolumes;
+  requiredMounts = lib.mapAttrs' (_: v: lib.nameValuePair v.mountpoint v.name) subvolumes;
   inherit (config.preservation.preserveAt."/persist") directories files;
   initrdPaths =
     map (f: f.file) (lib.filter (f: f.inInitrd) files)
     ++ map (d: d.directory) (lib.filter (d: d.inInitrd) directories);
   state = lib.importJSON ../../../installer/state.json;
   mutable = state.requiredMutable ++ state.optionalMutable;
+  allowed = mutable ++ state.requiredPersistent ++ state.optionalPersistent;
   mutableArgs = lib.escapeShellArgs mutable;
   save = pkgs.writeShellScript "save-accounts" ''
     set -eu
@@ -35,7 +26,7 @@ let
         pkgs.util-linux
       ]
     }
-    test "$(findmnt -nr -M /persist -o FSROOT)" = /@persist
+    test "$(findmnt -nr -M /persist -o FSROOT)" = ${lib.escapeShellArg "/${requiredMounts."/persist"}"}
     test -s /persist/.required
     exec 9>/persist/.lock
     flock 9
@@ -77,16 +68,13 @@ in
     services.openssh.hostKeys = lib.mkDefault (
       map (key: key // { path = "/persist${key.path}"; }) options.services.openssh.hostKeys.default
     );
-    fileSystems =
-      lib.mapAttrs (_: name: {
-        inherit device;
-        fsType = "btrfs";
-        options = mountOptions ++ [ "subvol=${name}" ];
-        neededForBoot = true;
-      }) volumes
-      // {
-        "/home".neededForBoot = true;
-      };
+    # NixOS already mounts /nix and /var/log in the initrd.
+    fileSystems = lib.mapAttrs (_: _: { neededForBoot = true; }) (
+      removeAttrs requiredMounts [
+        "/nix"
+        "/var/log"
+      ]
+    );
     preservation = {
       enable = true;
       preserveAt."/persist" = {
@@ -119,27 +107,18 @@ in
         ];
       };
     };
-    environment.etc = {
-      # Seed the same directories that this host will mount at boot.
-      "stark/persistence.json".text = builtins.toJSON (
-        lib.listToAttrs (map (d: lib.nameValuePair d.directory d.mode) directories)
+    environment.etc."stark/system-state.json".text = builtins.toJSON config.lib.stark.systemState;
+    lib.stark.systemState = {
+      state = removeAttrs state [ "shadowModes" ];
+      mounts = requiredMounts;
+      directories = map (d: d.directory) directories;
+      files = map (f: f.file) files;
+      initrd = initrdPaths;
+      sshHostKeys = lib.optionals config.services.openssh.enable (
+        map (key: lib.removePrefix "/persist/" key.path) (
+          lib.filter (key: lib.hasPrefix "/persist/" key.path) config.services.openssh.hostKeys
+        )
       );
-      "stark/boot-state.json".text = builtins.toJSON {
-        inherit state;
-        mounts = required;
-        files = map (f: f.file) files;
-        initrd = initrdPaths;
-        sshHostKeys = lib.optionals config.services.openssh.enable (
-          map (key: lib.removePrefix "/persist/" key.path) (
-            lib.filter (key: lib.hasPrefix "/persist/" key.path) config.services.openssh.hostKeys
-          )
-        );
-      };
-      # Replace only systemd's two age rules. Keep its private-directory exclusions.
-      "tmpfiles.d/tmp.conf".text = ''
-        d /tmp 1777 root root 3d
-        d /var/tmp 1777 root root 30d
-      '';
     };
     boot.initrd.systemd = {
       storePaths = [ "${pkgs.util-linux}/bin/findmnt" ];
@@ -160,7 +139,7 @@ in
           "initrd.target"
           "systemd-tmpfiles-setup-sysroot.service"
         ];
-        unitConfig.RequiresMountsFor = map (path: "/sysroot${path}") (builtins.attrNames required);
+        unitConfig.RequiresMountsFor = map (path: "/sysroot${path}") (builtins.attrNames requiredMounts);
         serviceConfig = {
           Type = "oneshot";
           StandardError = "journal+console";
@@ -183,20 +162,16 @@ in
               fail "Expected $2 at /sysroot$1"
           }
           ${lib.concatStringsSep "\n" (
-            lib.mapAttrsToList (path: name: "check_mount ${path} ${name}") required
+            lib.mapAttrsToList (path: name: "check_mount ${path} ${name}") requiredMounts
           )}
           test "$(stat -c %u:%g:%a .snapshots)" = 0:0:700 || fail "Unsafe snapshot directory"
-          user=${lib.escapeShellArg config.stark.user}
-          cache="var/cache/users/$user"
-          home="home/$user"
-          test "$(realpath "$cache")" = "/sysroot/$cache" &&
-            test "$(realpath "$home/.cache")" = "/sysroot/$home/.cache" &&
-            test "$(stat -c %u:%a "$cache")" = "$(stat -c %u "$home"):700" ||
-            fail "Unsafe user cache"
-          mount --bind "$cache" "$home/.cache" || fail "Cannot bind user cache"
           check_file .required
           declare -A checked
           while IFS= read -r name; do
+            case "$name" in
+              ${lib.concatStringsSep "|" allowed}) ;;
+              *) fail "Unexpected entry in .required: $name" ;;
+            esac
             check_file "$name"
             checked["$name"]=1
           done < persist/.required
@@ -212,7 +187,9 @@ in
           esac
           mkdir -p etc var/lib/systemd
           for name in ${mutableArgs}; do
-            if test -f "persist/$name"; then
+            if test -e "persist/$name" || test -L "persist/$name"; then
+              # An interrupted save may have copied a file before updating .required.
+              test "''${checked[$name]-}" = 1 || check_file "$name"
               cp -p --remove-destination "persist/$name" "$name"
             fi
           done
@@ -231,7 +208,7 @@ in
           "seteuid"
           (toString (
             pkgs.writeShellScript "persist-password" ''
-              # nixos-install runs passwd in a chroot before the seed step.
+              # The installer sets passwords in a chroot before copying account state.
               test -e /run/booted-system || exit 0
               exec ${save}
             ''

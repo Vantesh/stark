@@ -32,7 +32,7 @@ With Secure Boot enabled, choose an entry signed with a trusted key.
 
 After rebooting, run `stark list` and [check the previous boot’s logs](maintenance.md#read-previous-logs).
 Booting an older generation changes `booted` but leaves the system profile
-(`profile`), checkout, `/home` and `/persist` in place. Keep the working entry
+(`profile`), checkout and `/persist` in place. Keep the working entry
 until you’ve tested a fix.
 
 ## Recover source from a generation
@@ -55,7 +55,7 @@ files. If `src` is missing or broken, try another generation or a backup.
 Copy the file into a new directory:
 
 ```sh
-dest=$(mktemp -d "$HOME/stark-recovered.XXXXXXXX") &&
+dest=$(mktemp -d "$HOME/Documents/stark-recovered.XXXXXXXX") &&
   cp -- "$generation/src/flake.nix" "$dest/" &&
   ls -l "$dest/"
 ```
@@ -71,20 +71,20 @@ For [manual snapshots](storage.md#local-snapshots), look in `/.snapshots/manual`
 
 | Data | Path inside `/.snapshots/auto` |
 | --- | --- |
-| Personal files | `home.*/<user>/` |
+| Personal files | `persist.*/home/<user>/` |
 | Declared app data | `persist.*/home/<user>/` followed by the path relative to `~` |
 | Service data | `persist.*/` followed by the service’s path |
 
-Neither snapshot contains undeclared files on tmpfs or `~/.cache`.
+Snapshots exclude undeclared files on tmpfs and the XDG cache (normally `~/.cache`).
 
 **Personal files:** Copy into a new directory first. Replace the snapshot
 name and relative path below, then compare the copy with your current file
 before replacing it.
 
 ```sh
-snapshot=/.snapshots/auto/home.20261219T1900
-dest=$(mktemp -d "$HOME/recovered.XXXXXXXX") &&
-  sudo cp -a -- "$snapshot/$USER/Documents/notes.md" "$dest/" &&
+snapshot=/.snapshots/auto/persist.20261219T1900
+dest=$(mktemp -d "$HOME/Documents/recovered.XXXXXXXX") &&
+  sudo cp -a -- "$snapshot/home/$USER/Documents/notes.md" "$dest/" &&
   ls -l "$dest/"
 ```
 
@@ -165,10 +165,11 @@ Check these paths relative to `/mnt/inspect`. **Don’t remove entries from
 | Path | Expected |
 | --- | --- |
 | `@persist/.required` | Every listed path exists under `@persist` as a nonempty regular file. |
-| [All seven subvolumes](storage.md#disk-layout) | Each appears in the subvolume list. An ordinary directory won’t work. |
+| [All six subvolumes](storage.md#disk-layout) | Each appears in the subvolume list. An ordinary directory won’t work. |
 | `@snapshots` | Root-owned, mode `0700` |
 | `@cache` | Root-owned, mode `0755` |
-| `@cache/users/<user>` | Same owner as `@home/<user>`, mode `0700` |
+| `@persist/home/<user>` | Owned by the login user, mode `0700` |
+| `@cache/users/<user>` | Same owner as `@persist/home/<user>`, mode `0700` |
 
 For a saved generation, use `readlink` **without `-f`** on
 `@nix/var/nix/profiles/system-N-link`, then on the generation’s `src` link.
@@ -176,10 +177,8 @@ For each absolute `/nix/store/…` target, look under `/mnt/inspect/@nix/store/�
 Following the links directly would use the USB system’s store.
 
 **Copy important files to another drive before attempting repairs.**
-Back up personal files from `@home/<user>`, declared app data from
-`@persist/home/<user>` and any service data and keys from `@persist`.
-The `.config`, `.local/share` and `.local/state` directories under
-`@home/<user>` are normally empty offline.
+Personal files, app state and keys are under `@persist`. Offline app data
+can also be in `@cache/users/<user>`. The temporary home is unavailable offline.
 
 ### Close the pool
 
