@@ -103,7 +103,6 @@ in
       xdg.mimeApps.defaultApplications = lib.genAttrs [
         "application/json"
         "application/toml"
-        "application/x-sh"
         "application/xml"
         "application/yaml"
         "text/plain"
