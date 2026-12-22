@@ -25,6 +25,9 @@ let
 in
 assert !(host.options ? disko);
 assert !config.preservation.enable;
+assert home.xdg.userDirs.download == "/home/alice/Downloads";
+assert home.lib.stark.checkout == "/home/alice/Projects/stark";
+assert home.home.sessionVariables.NH_OS_FLAKE == home.lib.stark.checkout;
 assert builtins.elem "/home/alice/.config/git" home.persist.directories;
 assert !(builtins.tryEval (import ../../installer/target.nix "/dev/vda" "/mnt" 8 host)).success;
 assert config.fileSystems."/".device == "/dev/vda2";

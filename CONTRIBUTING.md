@@ -64,7 +64,7 @@ Use Pyrefly’s strict preset for production Python and the default preset
 for tests. Annotate the data a caller needs to supply. Don’t add wrappers,
 casts or `Any` just to silence the checker.
 
-If you change a `stark` command, update its [shell completions](cli/)
+If you change a `stark` command, update its [shell completions](modules/apps/stark/)
 and the relevant [guide](README.md#documentation).
 
 ## Documentation

@@ -6,7 +6,7 @@
   ...
 }:
 let
-  host = "${config.home.sessionVariables.NH_OS_FLAKE}#nixosConfigurations.${osConfig.networking.hostName}";
+  host = "${config.lib.stark.checkout}#nixosConfigurations.${osConfig.networking.hostName}";
   optionChannel = name: label: path: prefixLength: {
     metadata = {
       inherit name;

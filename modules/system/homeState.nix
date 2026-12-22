@@ -1,5 +1,6 @@
 {
   flake.modules.homeManager.home = { config, lib, ... }: {
+    config.lib.stark.checkout = "${config.xdg.userDirs.projects}/stark";
     options.persist = lib.genAttrs [ "directories" "files" ] (
       _:
       lib.mkOption {

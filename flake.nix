@@ -29,7 +29,7 @@
         # Tack pins aren't in self.inputs, where flake-parts normally finds Nixpkgs.
         perSystem = { system, pkgs, ... }: {
           _module.args.pkgs = pins.nixpkgs.legacyPackages.${system};
-          packages.stark = import ./cli { inherit pkgs; };
+          packages.stark = import ./modules/apps/stark/package.nix { inherit pkgs; };
           packages.install = pkgs.callPackage ./installer { revision = self.rev or ""; };
         };
         touchup.attr.modules.enable = false;

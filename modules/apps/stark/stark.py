@@ -1,5 +1,7 @@
 """Maintain the local NixOS checkout and system profile."""
 
+from __future__ import annotations
+
 import argparse
 import fcntl
 import json
@@ -15,6 +17,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import TypedDict
 
+CLI = Path(__file__).parents[1]
 POLICY = Path("/etc/stark")
 PERSIST = Path("/persist")
 PROFILE = Path("/nix/var/nix/profiles/system")
@@ -29,15 +32,18 @@ def log(message: str) -> None:
 
 
 def checkout_path() -> Path:
-    return Path(os.environ.get("NH_OS_FLAKE") or ".").resolve()
+    checkout = os.environ.get("NH_OS_FLAKE")
+    if not checkout:
+        raise ValueError("Set NH_OS_FLAKE to the Stark checkout.")
+    return Path(checkout).resolve()
 
 
 def enter_checkout() -> None:
     checkout = checkout_path()
     metadata = checkout / ".git"
-    invalid = f"Expected a Git checkout at {checkout}. Set NH_OS_FLAKE to its root."
-    if metadata.is_symlink() or not (metadata.is_dir() or metadata.is_file()):
-        sys.exit(invalid)
+    invalid = f"Expected a Git checkout at {checkout}."
+    if metadata.is_symlink() or not metadata.is_dir():
+        raise ValueError(invalid)
     os.chdir(checkout)
     os.environ.pop("TACK_DIR", None)
     for name in subprocess.check_output(
@@ -48,15 +54,10 @@ def enter_checkout() -> None:
         root, git_dir = subprocess.check_output(
             ["git", "rev-parse", "--show-toplevel", "--absolute-git-dir"], text=True
         ).splitlines()
-        if root != str(checkout):
-            sys.exit(invalid)
-        if Path(git_dir) != metadata:
-            # A linked worktree's private Git directory points back to its .git file.
-            backlink = Path(git_dir) / "gitdir"
-            if (backlink.parent / backlink.read_text().removesuffix("\n")).resolve() != metadata:
-                sys.exit(invalid)
     except (subprocess.CalledProcessError, ValueError, OSError):
-        sys.exit(invalid)
+        raise ValueError(invalid) from None
+    if root != str(checkout) or Path(git_dir) != metadata:
+        raise ValueError(invalid)
 
 
 def pins_changed() -> bool:
@@ -68,24 +69,24 @@ def pins_changed() -> bool:
 def pins_file(checkout: Path) -> Path:
     path = checkout / ".tack/pins.toml"
     if not path.is_file():
-        sys.exit(f"Missing {path}. Set NH_OS_FLAKE to a Tack checkout.")
+        raise ValueError(f"Missing {path}.")
     return path
 
 
 def list_pins() -> None:
     groups = tomllib.loads(pins_file(checkout_path()).read_text())["inputs"]
     for group, pins in groups.items():
-        print(group, *pins, sep="\n")
+        print(group, *sorted(pins), sep="\n")
 
 
 def update_pins(names: list[str], exclude: list[str]) -> None:
     if any(name.startswith("-") for name in names + exclude):
-        sys.exit("Pin and group names cannot start with '-'.")
+        raise ValueError("Pin and group names cannot start with '-'.")
     enter_checkout()
     pins_file(Path.cwd())
     if pins_changed():
-        sys.exit("Commit or stash changes in .tack/ before updating.")
-    log("Updating Tack pins…")
+        raise ValueError("Commit or stash changes in .tack/ before updating.")
+    log("Updating Tack pins...")
     flags = [f"--exclude={name}" for name in exclude]
     tack = "nixpkgs.legacyPackages.x86_64-linux.tack"
     subprocess.run(
@@ -101,7 +102,7 @@ def update_pins(names: list[str], exclude: list[str]) -> None:
         log("Pins unchanged and checkout already deployed.")
         return
     subprocess.run(["git", "--no-pager", "diff", "HEAD", "--", ".tack/"], check=True)
-    log("Checking the updated configuration…")
+    log("Checking the updated configuration...")
     subprocess.run(["nix", "flake", "check", "-L"], check=True)
     log("Checks passed. Review changes, then run stark boot or stark switch.")
 
@@ -243,7 +244,7 @@ def prune(keep: int) -> None:
         print("Nothing to prune.")
         return
     if os.geteuid() != 0:
-        os.execv(SUDO, [SUDO, sys.executable, "-I", __file__, "prune", str(keep)])
+        os.execv(SUDO, [SUDO, sys.executable, "-I", CLI, "prune", str(keep)])
     if input(f"Delete system generations {', '.join(remove)}? [y/N] ").lower() != "y":
         sys.exit("Cancelled.")
     try:
@@ -445,7 +446,7 @@ def unclaimed_paths(root: Path, claimed: set[Path]) -> Iterator[Path]:
 def inspect_stale() -> None:
     boot = boot_policy()
     if os.geteuid() != 0:
-        os.execv(SUDO, [SUDO, sys.executable, "-I", __file__, "inspect", "stale"])
+        os.execv(SUDO, [SUDO, sys.executable, "-I", CLI, "inspect", "stale"])
     claimed = {path for _, path in persistence_entries(boot)}
     mounts = subprocess.check_output(
         [ACTIVE / "sw/bin/findmnt", "-nrR", "-M", PERSIST, "-o", "FSTYPE,FSROOT"]
@@ -510,6 +511,7 @@ def inspect_home() -> None:
 def command_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="stark", description=__doc__)
     commands = parser.add_subparsers(required=True)
+
     for mode, description in {
         "build": "Build NixOS without activating",
         "test": "Activate NixOS until reboot",
@@ -517,15 +519,16 @@ def command_parser() -> argparse.ArgumentParser:
         "switch": "Activate NixOS and update the system profile and boot menu",
     }.items():
         commands.add_parser(mode, help=description).set_defaults(run=rebuild, mode=mode)
+
     update = commands.add_parser("update", help="Update Tack pins and check without activating")
     update.add_argument("names", nargs="*", metavar="NAME", help="Pins or groups (default: all)")
-    update.add_argument(
-        "--exclude", action="append", default=[], metavar="NAME", help="Skip a pin or group"
-    )
+    update.add_argument("--exclude", action="append", default=[], metavar="NAME")
     update.set_defaults(run=update_pins)
+
     commands.add_parser(
         "check", help="Check generations, boot overrides, units and checkout"
     ).set_defaults(run=status)
+
     inspect = commands.add_parser("inspect", help="Inspect storage")
     views = inspect.add_subparsers(required=True)
     views.add_parser("home", help="Preview home reset impact").set_defaults(run=inspect_home)
@@ -536,34 +539,33 @@ def command_parser() -> argparse.ArgumentParser:
         "persist", help="Show mounts, persistent paths and SSH host keys"
     ).set_defaults(run=inspect_persistence)
     files = views.add_parser("root", help=inspect_root.__doc__)
-    files.add_argument("--include-saved", action="store_true", help="Include saved mutable files")
+    files.add_argument("--include-saved", action="store_true")
     files.set_defaults(run=inspect_root)
+
     listings = commands.add_parser("list", help="List system generations or Tack pins")
     listings.set_defaults(run=list_generations)
     targets = listings.add_subparsers()
     targets.add_parser("pins", help="List Tack pins and groups").set_defaults(run=list_pins)
-    compare = commands.add_parser(
-        "diff", help="Compare two generations or a selected generation with its predecessor"
-    )
+
+    compare = commands.add_parser("diff", help="Compare system generations")
     compare.add_argument("numbers", type=int, nargs="*", metavar="GEN")
     compare.set_defaults(run=diff)
+
     clean = commands.add_parser("prune", help="Remove old, unprotected system generations")
-    clean.add_argument(
-        "keep",
-        nargs="?",
-        type=int,
-        metavar="N",
-        default=5,
-        help="Newest to keep (minimum and default: 5)",
-    )
+    clean.add_argument("keep", nargs="?", type=int, metavar="N", default=5)
     clean.set_defaults(run=prune)
     return parser
 
 
+def dispatch(argv: list[str]) -> None:
+    args = vars(command_parser().parse_args(argv))
+    run = args.pop("run")
+    run(**args)
+
+
 def main() -> None:
     try:
-        args = vars(command_parser().parse_args())
-        args.pop("run")(**args)
+        dispatch(sys.argv[1:])
     except KeyboardInterrupt:
         log("Cancelled.")
         sys.exit(130)
@@ -579,7 +581,9 @@ def main() -> None:
         else:
             log(f"{Path(error.cmd[0]).name} failed (exit {code}).")
         sys.exit(code)
-    except (OSError, tomllib.TOMLDecodeError, json.JSONDecodeError) as error:
+    except ValueError as error:
+        sys.exit(str(error))
+    except OSError as error:
         log(str(error))
         sys.exit(1)
 

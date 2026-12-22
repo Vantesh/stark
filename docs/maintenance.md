@@ -16,11 +16,12 @@ the generations in use.
 
 For boot overrides, check `sudo bootctl list`.
 
-With the CLI enabled, the shell profile sets `NH_OS_FLAKE` to `~/Projects/stark`.
-To inspect another checkout or linked worktree, run `NH_OS_FLAKE=. stark check`
-at its root. To run the CLI without installing it, use `nix run .#stark -- --help`.
+Keep a regular Git clone at `~/Projects/stark`. The installed CLI always uses
+the XDG Projects path.
+The shell sets `NH_OS_FLAKE` for `nh` and the standalone CLI.
+To run the CLI without installing it, use `nix run .#stark -- --help`.
 The [storage commands](storage.md#before-rebooting) inspect the running
-host, even when `NH_OS_FLAKE` points elsewhere.
+host.
 
 ## Rebuild
 
@@ -43,7 +44,7 @@ back up the affected data first.
 Test any pending boot changes first. Start with a clean checkout on `main`:
 
 ```sh
-cd "$NH_OS_FLAKE" && git pull --ff-only origin main
+cd ~/Projects/stark && git pull --ff-only origin main
 ```
 
 1. Run the [checks](#checks). If they pass, run `stark boot`.
@@ -60,7 +61,7 @@ GitHub token from Nix. Otherwise, set `GH_TOKEN` for authenticated updates.
 
 | Update | Command |
 | --- | --- |
-| All pins | `stark update` or **Super+U** on the desktop |
+| All pins | `stark update` or **Super+U** via Noctalia’s NixOS Updates plugin |
 | One pin or group | `stark update nixpkgs` or `stark update core` |
 | All except one pin or group | `stark update --exclude nixpkgs` |
 

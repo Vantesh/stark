@@ -70,7 +70,7 @@ pin changes the inputs to the next evaluation, not the running machine.
 links to the [exact source Nix evaluated](docs/recovery.md#recover-source-from-a-generation).
 That includes tracked edits that might never have reached a Git commit.
 
-**Activation** applies the configuration. The [Stark CLI](cli/) delegates
+**Activation** applies the configuration. The [Stark CLI](modules/apps/stark/) delegates
 rebuilds to `nh`; systemd manages running services. Activation and boot
 selection are separate. A temporary test can change the active system
 without changing the boot default, while a boot-only rebuild does the reverse.
@@ -134,6 +134,6 @@ but losing the drive also loses its snapshots.
 | Desktop session, audio and fonts | [modules/desktop/](modules/desktop/) |
 | Boot, storage and shared services | [modules/system/](modules/system/) |
 | Host generation and installation | [installer/](installer/) |
-| `stark` commands and completions | [cli/](cli/) |
+| `stark` commands and completions | [modules/apps/stark/](modules/apps/stark/) |
 | Host discovery, exports and dependencies | [flake/](flake/) · [Tack pins](.tack/pins.toml) |
 | Tests and development workflow | [Checks](checks/README.md) · [Contributing](CONTRIBUTING.md) |

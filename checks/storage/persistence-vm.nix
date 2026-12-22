@@ -2,7 +2,7 @@ let
   pins = import ../../.tack { };
   pkgs = pins.nixpkgs.legacyPackages.x86_64-linux;
   inherit (pkgs) lib;
-  stark = import ../../cli { inherit pkgs; };
+  stark = import ../../modules/apps/stark/package.nix { inherit pkgs; };
   common = {
     virtualisation = {
       diskImage = null;

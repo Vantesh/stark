@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 import pytest
 
-from cli import stark
+from modules.apps.stark import stark
 
 
 @pytest.fixture

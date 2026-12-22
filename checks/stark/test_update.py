@@ -3,107 +3,119 @@ from pathlib import Path
 
 import pytest
 
-from cli import stark
+from modules.apps.stark import stark
 
 
 @pytest.mark.parametrize("args", [["--", "--accept"], ["--exclude=-a"]])
-def test_update_rejects_option_like_names(args, monkeypatch):
-    monkeypatch.setattr("sys.argv", ["stark", "update", *args])
-    with pytest.raises(SystemExit, match="cannot start with"):
-        stark.main()
+def test_update_rejects_option_like_names(checkout, args):
+    with pytest.raises(ValueError, match="cannot start with"):
+        stark.dispatch(["update", *args])
 
 
 @pytest.fixture
-def pins(tmp_path, monkeypatch):
+def checkout(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    monkeypatch.delenv("NH_OS_FLAKE", raising=False)
+    local = subprocess.check_output(["git", "rev-parse", "--local-env-vars"], text=True)
+    for name in [*local.split(), "TACK_DIR"]:
+        monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", "/dev/null")
-    subprocess.run(["git", "init", "-q"], check=True)
-    Path(".tack").mkdir()
-    return tmp_path / ".tack/pins.toml"
+    checkout = tmp_path / "checkout"
+    subprocess.run(["git", "init", "-q", checkout], check=True)
+    monkeypatch.setenv("NH_OS_FLAKE", str(checkout))
+    monkeypatch.setenv("PATH", str(tmp_path), prepend=":")
+    return checkout
 
 
-@pytest.mark.parametrize("checkout", [".", "alias", ""])
-def test_update_preserves_dirty_pins(pins, monkeypatch, checkout):
-    Path("alias").symlink_to(Path.cwd())
-    monkeypatch.setenv("NH_OS_FLAKE", checkout)
+def test_unset_checkout_does_not_select_current_repository(checkout, monkeypatch):
+    monkeypatch.chdir(checkout)
+    monkeypatch.delenv("NH_OS_FLAKE")
+    with pytest.raises(ValueError, match="NH_OS_FLAKE"):
+        stark.dispatch(["update"])
+
+
+def test_update_preserves_dirty_pins(checkout, monkeypatch):
     monkeypatch.setenv("GIT_DIR", "/missing")
-    monkeypatch.setattr("sys.argv", ["stark", "update"])
+    pins = checkout / ".tack/pins.toml"
+    pins.parent.mkdir()
     pins.write_text("local edits")
-    with pytest.raises(SystemExit, match="Commit or stash"):
-        stark.main()
+    with pytest.raises(ValueError, match="Commit or stash"):
+        stark.dispatch(["update"])
     assert pins.read_text() == "local edits"
 
 
-@pytest.fixture
-def worktree(pins, tmp_path):
-    pins.touch()
-    subprocess.run(["git", "add", pins], check=True)
-    subprocess.run(
-        [
-            "git",
-            "-c",
-            "user.name=Test",
-            "-c",
-            "user.email=test@example.org",
-            "commit",
-            "-qm",
-            "pins",
-        ],
-        check=True,
-    )
-    linked = tmp_path / "linked"
-    subprocess.run(["git", "worktree", "add", "-q", "--detach", linked], check=True)
-    return linked
+def stub(name, script=""):
+    path = Path.cwd() / name
+    path.write_text(f'#!/bin/sh\nprintf "%s\\n" "$PWD" "$@" >> "$0.log"\n{script}\n')
+    path.chmod(0o700)
+    return path.with_suffix(".log")
 
 
-def test_build_uses_linked_checkout(worktree, tmp_path, monkeypatch, capfd):
-    nh = tmp_path / "nh"
-    nh.write_text("#!/bin/sh\npwd\n")
-    nh.chmod(0o700)
-    monkeypatch.setenv("PATH", str(tmp_path), prepend=":")
-    monkeypatch.setenv("NH_OS_FLAKE", str(worktree))
-    monkeypatch.setenv("GIT_DIR", str(tmp_path / ".git"))
+@pytest.mark.parametrize("mode", ["build", "test", "boot", "switch"])
+def test_rebuild_uses_checkout(checkout, monkeypatch, mode):
+    nh_log = stub("nh")
+    monkeypatch.setenv("GIT_DIR", "/missing")
+    stark.dispatch([mode])
+    assert nh_log.read_text().splitlines() == [str(checkout), "os", mode, "--diff", "full", "."]
+
+
+def test_build_propagates_failure(checkout, monkeypatch):
+    stub("nh", "exit 9")
     monkeypatch.setattr("sys.argv", ["stark", "build"])
-    stark.main()
-    assert capfd.readouterr().out.strip() == str(worktree)
-
-
-@pytest.mark.parametrize("metadata", [None, "invalid", "copied"])
-def test_rejects_non_checkout(worktree, monkeypatch, metadata):
-    nested = worktree / "nested"
-    nested.mkdir()
-    if metadata:
-        pointer = (worktree / ".git").read_text() if metadata == "copied" else metadata
-        (nested / ".git").write_text(pointer)
-    monkeypatch.setenv("NH_OS_FLAKE", str(nested))
-    with pytest.raises(SystemExit, match="Expected a Git checkout"):
-        stark.enter_checkout()
-
-
-def test_failed_update_check_stops_without_activation(worktree, tmp_path, monkeypatch):
-    monkeypatch.setenv("NH_OS_FLAKE", str(worktree))
-    monkeypatch.setenv("PATH", str(tmp_path), prepend=":")
-    monkeypatch.setattr("sys.argv", ["stark", "update", "desktop", "--exclude", "editor"])
-    for name, script in {
-        "nix": """
-            if [ "$1" = flake ] && [ "$2" = check ]; then exit 7; fi
-            if [ "$1 $2 $3" != "shell -f ./.tack" ] || [ "$5" != -c ]; then exit 2; fi
-            shift 5
-            exec "$@"
-        """,
-        "tack": """
-            printf '%s\\n' "$@" > arguments
-            echo updated > .tack/pins.toml
-        """,
-        "nh": ": > activated",
-    }.items():
-        Path(name).write_text(f"#!/bin/sh\n{script}\n")
-        Path(name).chmod(0o700)
     with pytest.raises(SystemExit) as error:
         stark.main()
-    assert error.value.code == 7
-    assert Path("arguments").read_text().splitlines() == ["update", "--exclude=editor", "desktop"]
-    assert (worktree / ".tack/pins.toml").read_text() == "updated\n"
-    assert (tmp_path / ".tack/pins.toml").read_text() == ""
-    assert not Path("activated").exists()
+    assert error.value.code == 9
+
+
+@pytest.mark.parametrize("metadata", [None, "pointer", "symlink"])
+def test_rejects_non_checkout(checkout, monkeypatch, metadata):
+    nested = checkout / "nested"
+    nested.mkdir()
+    if metadata == "symlink":
+        (nested / ".git").symlink_to(checkout / ".git")
+    elif metadata == "pointer":
+        (nested / ".git").write_text(f"gitdir: {checkout}/.git\n")
+    monkeypatch.setenv("NH_OS_FLAKE", str(nested))
+    with pytest.raises(ValueError, match="Expected a Git checkout"):
+        stark.dispatch(["update"])
+
+
+@pytest.mark.parametrize("failure", [None, "shell", "flake"])
+def test_update_checks_without_activation(checkout, monkeypatch, failure):
+    pins = checkout / ".tack/pins.toml"
+    pins.parent.mkdir()
+    pins.touch()
+    git = ["git", "-C", checkout, "-c", "user.name=Test", "-c", "user.email=test@example.org"]
+    subprocess.run([*git, "add", ".tack"], check=True)
+    subprocess.run([*git, "commit", "-qm", "pins"], check=True)
+    monkeypatch.setattr("sys.argv", ["stark", "update", "desktop", "--exclude", "editor"])
+    nh_log = stub("nh")
+    nix_log = stub(
+        "nix",
+        f"""
+        if [ "$1" = "{failure}" ]; then exit 7; fi
+        if [ "$1" = shell ]; then echo updated > .tack/pins.toml; fi
+        """,
+    )
+    if failure:
+        with pytest.raises(SystemExit) as error:
+            stark.main()
+        assert error.value.code == 7
+    else:
+        stark.main()
+    expected = [
+        str(checkout),
+        "shell",
+        "-f",
+        "./.tack",
+        "nixpkgs.legacyPackages.x86_64-linux.tack",
+        "-c",
+        "tack",
+        "update",
+        "--exclude=editor",
+        "desktop",
+    ]
+    if failure != "shell":
+        expected.extend([str(checkout), "flake", "check", "-L"])
+        assert pins.read_text() == "updated\n"
+    assert nix_log.read_text().splitlines() == expected
+    assert not nh_log.exists()
