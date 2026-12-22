@@ -3,7 +3,8 @@
 > [!WARNING]
 > **Installation erases the selected drive**, including snapshots and TPM
 > unlock tokens. Verify your backup on another drive. Include any
-> [Secure Boot signing keys](secure-boot.md#back-up-signing-keys).
+> [Secure Boot signing keys](secure-boot.md#back-up-signing-keys) and the
+> host's age key (`/var/lib/nix-secrets/key.txt`) if present.
 
 ## Requirements
 
@@ -101,11 +102,12 @@ partition directly above `cryptroot`:
 lsblk -o NAME,PATH,MODEL,SERIAL,SIZE,FSTYPE,UUID,MOUNTPOINTS
 ```
 
-If your host enables Secure Boot, [create or restore signing keys](secure-boot.md#create-or-restore-signing-keys)
-**before the first rebuild**.
+On hosts using `profiles.secrets`, including Jarvis, restore the
+[private age key](secrets.md#restore-the-private-age-key) to
+`/var/lib/nix-secrets/key.txt` before the first rebuild.
 
-If your host uses `profiles.secrets`, [restore its private age key](secrets.md#restore-the-private-age-key)
-before the first `stark switch`.
+If your host uses Lanzaboote, see [Secure Boot and TPM2 unlock](secure-boot.md)
+for the first rebuild and key enrollment.
 
 ### Save a new host
 
