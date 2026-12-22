@@ -32,6 +32,8 @@ def saved_host(installer, tmp_path, monkeypatch):
     repo = tmp_path / "repo"
     repo.mkdir()
     monkeypatch.chdir(repo)
+    for name in installer.seed.output("git", "rev-parse", "--local-env-vars").split():
+        monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", "/dev/null")
     monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
     installer.run("git", "init", "-qb", "main")
@@ -43,12 +45,19 @@ def saved_host(installer, tmp_path, monkeypatch):
         "git", "-c", "user.email=test@example.org", "-c", "user.name=Test", "commit", "-qm", "main"
     )
 
-    # Use local trees as Nix archive sources, but run the real Git commands.
+    # Like a Git-backed flake, include tracked files with their working-tree contents.
     real_output = installer.seed.output
 
     def output(*args):
         if args[0] == "nix":
-            return json.dumps({"path": str(Path(args[-1]).resolve())})
+            archive = tmp_path / "archive"
+            if args[-1] == ".":
+                for name in real_output("git", "ls-files").splitlines():
+                    target = archive / name
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_bytes(Path(name).read_bytes())
+                return json.dumps({"path": str(archive)})
+            return json.dumps({"path": str(args[-1])})
         return real_output(*args)
 
     monkeypatch.setattr(installer.seed, "output", output)
@@ -62,7 +71,7 @@ def test_checkout_rejects_selected_host_changes(installer, saved_host, change):
     if change == "staged":
         installer.run("git", "add", saved_host)
     with (
-        pytest.raises(ValueError, match="hosts/orion differs from local main"),
+        pytest.raises(ValueError, match=r"hosts/orion (differs|has untracked files)"),
         installer.checkout_archive(saved_host),
     ):
         pytest.fail("Archived a different host")
@@ -112,6 +121,14 @@ def test_checkout_uses_main_plus_new_host_and_never_overwrites(
     new = Path("hosts/atlas")
     write_host(new)
     installer.run("git", "add", "-N", new)
+    policy = new / "persist.json"
+    policy.write_text('{"directories":{},"files":{".config/example":"0600"}}')
+    with pytest.raises(ValueError, match="untracked"), installer.checkout_archive(new):
+        pytest.fail("Accepted an incomplete host archive")
+    Path(".git/info/exclude").write_text("persist.json\n")
+    with pytest.raises(ValueError, match=r"persist\.json"), installer.checkout_archive(new):
+        pytest.fail("Installed an ignored policy")
+    installer.run("git", "add", "-f", "-N", policy)
     popen = subprocess.Popen
 
     def extract(args, **kwargs):
@@ -120,13 +137,15 @@ def test_checkout_uses_main_plus_new_host_and_never_overwrites(
             shell[shell.index("bash") :], env=os.environ | {"HOME": str(tmp_path)}, **kwargs
         )
 
-    with installer.checkout_archive(new) as (_, clone, added):
+    with installer.checkout_archive(new) as (source, clone, added):
         assert added
+        assert (source / policy).read_bytes() == policy.read_bytes()
         monkeypatch.setattr(subprocess, "Popen", extract)
         installer.deliver_checkout("/target", "alice", clone)
         checkout = tmp_path / "Projects/stark"
         assert (checkout / saved_host / "default.nix").read_text() == "{}\n"
         assert valid_host(checkout / new)
+        assert (checkout / policy).read_bytes() == policy.read_bytes()
         assert not (checkout / "private").exists()
         (checkout / "keep").touch()
         with pytest.raises(subprocess.CalledProcessError):
