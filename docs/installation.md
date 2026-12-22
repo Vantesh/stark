@@ -20,6 +20,10 @@ Disable Secure Boot and boot the USB in UEFI mode.
 Connect to the internet. If you’re reinstalling, leave the
 encrypted drive locked.
 
+Choose a standalone drive. Stark rejects detected LVM, ZFS and RAID members
+and requires a valid single-device superblock for any visible Btrfs filesystem.
+Disconnecting the other drives doesn’t remove a drive from an array.
+
 Stark needs the names `pool` and `cryptroot` for the new drive. Disconnect
 unrelated drives using either name. Run `sudo vgs` and **stop if it fails
 or lists `pool`**.

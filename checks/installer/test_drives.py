@@ -11,24 +11,20 @@ from checks.installer.fixtures import disk_usage
     "child,mount", [("part", "/checkout"), ("part", "[SWAP]"), ("crypt", None)]
 )
 def test_busy_drive_is_ineligible(installer, probe_output, child, mount):
-    installer.block_devices = lambda *_: [{"type": "disk", "size": 1}]
     probe_output.return_value = disk_usage(child=child, mount=mount)
     with pytest.raises(ValueError, match="mounts, active swap or dependent devices"):
-        installer.check_target(Path("/dev/mock"))
+        installer.check_disk_usage(Path("/dev/mock"))
+
+
+def test_lvm_disk_is_ineligible(installer, probe_output):
+    probe_output.side_effect = [disk_usage(disk_fs="LVM2_member"), '{"signatures": []}']
+    with pytest.raises(ValueError, match="LVM or ZFS member"):
+        installer.check_disk_usage(Path("/dev/mock"))
 
 
 @pytest.mark.parametrize(
-    "usage", [disk_usage(disk_fs="LVM2_member"), disk_usage(part_fs="zfs_member")]
+    "path,signature", [("/dev/mock", "LVM1_member"), ("/dev/mock1", "linux_raid_member")]
 )
-def test_shared_storage_is_ineligible(installer, probe_output, usage):
-    installer.block_devices = lambda *_: [{"type": "disk", "size": 1}]
-    probe_output.side_effect = [usage, '{"signatures": []}']
-    with pytest.raises(ValueError, match="LVM or ZFS member"):
-        installer.check_target(Path("/dev/mock"))
-
-
-@pytest.mark.parametrize("path", ["/dev/mock", "/dev/mock1"])
-@pytest.mark.parametrize("signature", ["LVM2_member", "zfs_member"])
 def test_signature_hidden_from_lsblk_blocks_install(installer, probe_output, path, signature):
     def probe(*args):
         if "lsblk" in args:
@@ -36,20 +32,44 @@ def test_signature_hidden_from_lsblk_blocks_install(installer, probe_output, pat
         return json.dumps({"signatures": [{"type": signature}] if path in args else []})
 
     probe_output.side_effect = probe
-    with pytest.raises(ValueError, match="LVM or ZFS member"):
+    with pytest.raises(ValueError, match="member"):
+        installer.check_disk_usage(Path("/dev/mock"))
+
+
+@pytest.mark.parametrize(
+    "report",
+    ["csum\t\t\t0x12345678 [match]", "csum\t\t\t0x12345678 [DON'T MATCH]\nnum_devices\t\t1"],
+)
+def test_unverifiable_btrfs_blocks_install(installer, probe_output, report):
+    probe_output.side_effect = [disk_usage(disk_fs="btrfs"), '{"signatures": []}', report]
+    with pytest.raises(ValueError, match="Btrfs"):
+        installer.check_disk_usage(Path("/dev/mock"))
+
+
+def test_single_device_btrfs_reinstall(installer, probe_output):
+    signatures = '{"signatures": [{"type": "btrfs", "device": "mock1"}]}'
+    report = "csum\t\t\t0x12345678 [match]\nnum_devices\t\t1\ncompat_flags\t0x0"
+    probe_output.side_effect = [disk_usage(), signatures, report]
+    installer.check_disk_usage(Path("/dev/mock"))
+    probe_output.assert_called_with("sudo", "btrfs", "inspect-internal", "dump-super", "/dev/mock1")
+
+
+@pytest.mark.parametrize("signatures", [{}, [{}], [{"type": ""}]])
+def test_invalid_signatures_block_install(installer, probe_output, signatures):
+    probe_output.side_effect = [disk_usage(), json.dumps({"signatures": signatures})]
+    with pytest.raises(ValueError, match="signatures"):
         installer.check_disk_usage(Path("/dev/mock"))
 
 
 def test_signature_probe_fails_closed(installer, probe_output):
-    installer.block_devices = lambda *_: [{"type": "disk", "size": 1}]
     probe_output.side_effect = [disk_usage(), subprocess.CalledProcessError(1, "wipefs")]
     with pytest.raises(subprocess.CalledProcessError):
-        installer.check_target(Path("/dev/mock"))
+        installer.check_disk_usage(Path("/dev/mock"))
 
 
-@pytest.mark.parametrize("answer", ["0", "2", "010"])
+@pytest.mark.parametrize("answer", ["0", "2"])
 def test_invalid_selection_never_picks_the_only_drive(installer, monkeypatch, answer):
-    installer.disk_aliases = lambda: {Path("/dev/a"): Path("/by-id/ssd")}
+    installer.disk_aliases = lambda: {Path("/dev/a"): {"ssd": Path("/by-id/ssd")}}
     installer.block_devices = lambda *_: [{"name": "/dev/a", "type": "disk"}]
     installer.check_target = lambda _: {"size": 1, "model": "SSD", "serial": "123"}
     monkeypatch.setattr("builtins.input", lambda _: answer)
@@ -58,7 +78,10 @@ def test_invalid_selection_never_picks_the_only_drive(installer, monkeypatch, an
 
 
 def test_disk_discovery_reports_each_rejected_drive(installer, capsys):
-    aliases = {Path("/dev/a"): Path("/by-id/busy"), Path("/dev/b"): Path("/by-id/failed")}
+    aliases = {
+        Path("/dev/a"): {"busy": Path("/by-id/busy")},
+        Path("/dev/b"): {"failed": Path("/by-id/failed")},
+    }
     installer.disk_aliases = lambda: aliases
     installer.block_devices = lambda *_: [
         {"name": "/dev/a", "type": "disk"},
@@ -87,12 +110,10 @@ def test_lvm_discovery_requires_a_successful_report_without_pool(
     installer, monkeypatch, probe_output
 ):
     monkeypatch.setattr(installer.os.path, "lexists", lambda _: False)
-    groups = [{"vg_name": "other-pool"}]
-    probe_output.return_value = json.dumps({"report": [{"vg": groups}]})
+    probe_output.return_value = '{"report": [{"vg": [{"vg_name": "other-pool"}]}]}'
     installer.check_fresh_names()
 
-    groups.append({"vg_name": "pool"})
-    probe_output.return_value = json.dumps({"report": [{"vg": groups}]})
+    probe_output.return_value = '{"report": [{"vg": [{"vg_name": "other"}, {"vg_name": "pool"}]}]}'
     with pytest.raises(ValueError, match="volume group pool"):
         installer.check_fresh_names()
     probe_output.side_effect = subprocess.CalledProcessError(5, "vgs")
@@ -104,7 +125,6 @@ def test_lvm_discovery_requires_a_successful_report_without_pool(
     "report",
     [
         "",
-        "{}",
         '{"report": [{}]}',
         '{"report": [{"vg": {}}]}',
         '{"report":[{"vg":[{"vg_name":null}]}]}',

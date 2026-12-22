@@ -1,3 +1,4 @@
+import subprocess
 from contextlib import nullcontext
 from unittest.mock import Mock
 
@@ -8,6 +9,59 @@ from checks.installer.fixtures import disk_usage
 SIGNATURES = '{"signatures": []}'
 PARTITIONS = '{"blockdevices": []}'
 CONFLICT = '{"blockdevices": [{"path": "/dev/b2", "partlabel": "atlas-luks", "pkname": "/dev/b"}]}'
+BTRFS = "csum\t\t\t0x12345678 [match]\nnum_devices\t\t2"
+
+
+@pytest.mark.parametrize(
+    "names,properties,expected",
+    [
+        (
+            ["ata-SSD", "wwn-0x111", "wwn-0x222"],
+            "ID_WWN_WITH_EXTENSION=0x222",
+            "wwn-0x222",
+        ),
+        (
+            ["nvme-SSD", "nvme-SSD_1", "nvme-eui.123"],
+            "ID_WWN=eui.123\nID_SERIAL=SSD_1\nID_NSID=1",
+            "nvme-eui.123",
+        ),
+        (
+            ["nvme-SSD_1", "nvme-SSD_1_1", "nvme-eui.123"],
+            "ID_SERIAL=SSD_1_1\nID_NSID=1",
+            "nvme-SSD_1_1",
+        ),
+        (["ata-SSD", "wwn-0x111"], "ID_WWN_WITH_EXTENSION=0x222", "ata-SSD"),
+        (["virtio-target"], "ID_SERIAL=target", "virtio-target"),
+    ],
+    ids=["extended-wwn", "nvme-wwn", "namespace", "unverified-wwn", "virtio"],
+)
+def test_preferred_disk_alias(installer, tmp_path, probe_output, names, properties, expected):
+    disk = tmp_path / "disk"
+    disk.touch()
+    installer.DISK_IDS = tmp_path / "by-id"
+    installer.DISK_IDS.mkdir()
+    for name in names:
+        (installer.DISK_IDS / name).symlink_to(disk)
+    probe_output.return_value = properties
+    assert (
+        installer.preferred_alias(disk, installer.disk_aliases()[disk])
+        == installer.DISK_IDS / expected
+    )
+
+
+def test_failed_udev_probe_only_skips_affected_disk(installer, tmp_path, probe_output, monkeypatch):
+    installer.DISK_IDS = tmp_path
+    for name in ("ata-SSD", "wwn-0x111"):
+        (tmp_path / name).symlink_to(tmp_path / "missing")
+    target = tmp_path / "virtio-target"
+    target.symlink_to(tmp_path / "disk")
+    probe_output.side_effect = subprocess.CalledProcessError(1, "udevadm")
+    installer.block_devices = lambda *_: [
+        {"type": "disk", "name": str(tmp_path / name)} for name in ("missing", "disk")
+    ]
+    installer.check_target = lambda _: {"size": 1, "model": "SSD", "serial": "123"}
+    monkeypatch.setattr("builtins.input", lambda _: "1")
+    assert installer.choose_disk()[0] == target
 
 
 def test_install_refuses_an_installed_system(installer, monkeypatch):
@@ -43,7 +97,7 @@ def confirm(installer, tmp_path, monkeypatch, probe_output):
         "labels": {"luks": "atlas-luks"},
     }
     installer.block_devices = Mock(return_value=[identity.copy()])
-    probe_output.side_effect = [disk_usage(), SIGNATURES, PARTITIONS] * 2
+    probe_output.side_effect = [disk_usage(), SIGNATURES, PARTITIONS]
 
     def run(*args):
         assert str(script) not in args
@@ -101,20 +155,22 @@ def test_lowercase_erase_cancels_at_minimum_size(installer, confirm, tmp_path, m
 
 
 @pytest.mark.parametrize(
-    "change,usage,parts,message",
+    "change,usage,report,message",
     [
         ({"disk-seq": 2}, disk_usage(), PARTITIONS, "identity changed"),
         ({}, disk_usage(part_fs="zfs_member"), PARTITIONS, "LVM or ZFS member"),
+        ({}, disk_usage(disk_fs="linux_raid_member"), PARTITIONS, "RAID member"),
+        ({}, disk_usage(part_fs="btrfs"), BTRFS, "Btrfs"),
         ({}, disk_usage(), CONFLICT, "atlas-luks"),
     ],
-    ids=["drive-replaced", "joined-pool", "label-conflict"],
+    ids=["drive-replaced", "joined-pool", "joined-raid", "joined-btrfs", "label-conflict"],
 )
 def test_target_rechecked_after_confirmation(
-    installer, confirm, monkeypatch, probe_output, change, usage, parts, message
+    installer, confirm, monkeypatch, probe_output, change, usage, report, message
 ):
     def approve(_):
         installer.block_devices.return_value[0].update(change)
-        probe_output.side_effect = [usage, SIGNATURES, parts]
+        probe_output.side_effect = [usage, SIGNATURES, report]
         return "ERASE"
 
     monkeypatch.setattr("builtins.input", approve)

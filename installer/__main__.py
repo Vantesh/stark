@@ -92,18 +92,58 @@ def block_devices(columns: str, *devices: Path):
 
 def check_disk_usage(disk: Path):
     columns = "PATH,TYPE,FSTYPE,MOUNTPOINTS"
-    usage = json.loads(seed.output("sudo", "lsblk", "-Jlp", "-o", columns, disk))["blockdevices"]
-    if not usage or usage[0]["type"] != "disk":
+    devices = json.loads(seed.output("sudo", "lsblk", "-Jlp", "-o", columns, disk))
+    usage = devices.get("blockdevices") if isinstance(devices, dict) else None
+    if not isinstance(usage, list) or not usage:
         raise ValueError("Cannot determine target disk usage.")
-    if any(node["type"] not in ("disk", "part") or any(node["mountpoints"]) for node in usage):
-        raise ValueError("The target has mounts, active swap or dependent devices.")
-    # Disko can destroy the whole group or pool. Probe past stale udev data as well.
+    for index, node in enumerate(usage):
+        if (
+            not isinstance(node, dict)
+            or not isinstance(node.get("path"), str)
+            or not node["path"].startswith("/dev/")
+            or not isinstance(node.get("mountpoints"), list)
+            or "fstype" not in node
+            or not isinstance(node["fstype"], str | None)
+        ):
+            raise ValueError("Cannot determine target disk usage.")
+        expected_type = "disk" if index == 0 else "part"
+        mounted = any(mount is not None for mount in node["mountpoints"])
+        if node.get("type") != expected_type or mounted:
+            raise ValueError("The target has mounts, active swap or dependent devices.")
+    # Probe past stale udev data for storage shared with other drives.
     paths = [node["path"] for node in usage]
-    report = json.loads(seed.output("sudo", "wipefs", "--json", "--output", "TYPE", "--", *paths))
+    report = json.loads(
+        seed.output("sudo", "wipefs", "--json", "--output", "DEVICE,TYPE", "--", *paths)
+    )
+    signatures = report.get("signatures") if isinstance(report, dict) else None
+    if not isinstance(signatures, list) or any(
+        not isinstance(item, dict)
+        or not isinstance(item.get("type"), str)
+        or not item["type"].strip()
+        for item in signatures
+    ):
+        raise ValueError("Cannot determine target disk signatures.")
     types = {node["fstype"] for node in usage}
-    types.update(signature["type"] for signature in report["signatures"])
-    if types & {"LVM2_member", "zfs_member"}:
+    types.update(signature["type"] for signature in signatures)
+    if types & {"LVM1_member", "LVM2_member", "zfs_member"}:
         raise ValueError("The target contains an LVM or ZFS member.")
+    if any(kind and kind.endswith("_raid_member") for kind in types):
+        raise ValueError("The target contains a RAID member.")
+
+    btrfs = {node["path"] for node in usage if node["fstype"] == "btrfs"}
+    for signature in signatures:
+        if signature["type"] == "btrfs":
+            matches = [path for path in paths if Path(path).name == signature.get("device")]
+            if len(matches) != 1:
+                raise ValueError("Cannot identify the Btrfs device.")
+            btrfs.add(matches[0])
+    # The superblock counts even disconnected devices.
+    for path in btrfs:
+        info = seed.output("sudo", "btrfs", "inspect-internal", "dump-super", path)
+        if not re.search(r"^csum\s+0x[0-9a-f]+ \[match\]$", info, re.MULTILINE):
+            raise ValueError("Cannot verify the Btrfs superblock.")
+        if re.findall(r"^num_devices[ \t]+(.+)$", info, re.MULTILINE) != ["1"]:
+            raise ValueError("The target must use single-device Btrfs.")
 
 
 def check_target(disk: Path, minimum_gib: int = 0) -> Disk:
@@ -119,11 +159,32 @@ def check_target(disk: Path, minimum_gib: int = 0) -> Disk:
     return identity
 
 
+def preferred_alias(device: Path, aliases: dict[str, Path]) -> Path:
+    fallback = min(aliases.values())
+    if len(aliases) == 1 or not any(name.startswith(("wwn-", "nvme-")) for name in aliases):
+        return fallback
+
+    output = seed.output("udevadm", "info", "--query=property", "--name", device)
+    properties = dict(line.split("=", 1) for line in output.splitlines() if "=" in line)
+    wwn = properties.get("ID_WWN", "")
+    extended = properties.get("ID_WWN_WITH_EXTENSION") or wwn
+    if extended and f"wwn-{extended}" in aliases:
+        return aliases[f"wwn-{extended}"]
+    if wwn and f"nvme-{wwn}" in aliases:
+        return aliases[f"nvme-{wwn}"]
+    # udev includes the namespace in ID_SERIAL but also creates a legacy link without it.
+    nsid = properties.get("ID_NSID")
+    serial = properties.get("ID_SERIAL", "")
+    if nsid and serial.endswith(f"_{nsid}"):
+        return aliases.get(f"nvme-{serial}", fallback)
+    return fallback
+
+
 def disk_aliases():
-    aliases = {}
-    for alias in sorted(DISK_IDS.glob("*")):
+    aliases: dict[Path, dict[str, Path]] = {}
+    for alias in DISK_IDS.glob("*"):
         if alias.is_symlink() and re.fullmatch(r"[a-zA-Z0-9_:.+-]+", alias.name):
-            aliases.setdefault(alias.resolve(), alias)
+            aliases.setdefault(alias.resolve(), {})[alias.name] = alias
     return aliases
 
 
@@ -133,11 +194,12 @@ def choose_disk():
     for device in block_devices("NAME,TYPE"):
         if device["type"] != "disk":
             continue
-        disk = aliases.get(Path(device["name"]))
-        if disk is None:
+        disk = Path(device["name"])
+        if disk not in aliases:
             print(f"Skipping {device['name']}: no persistent ID.", file=sys.stderr)
             continue
         try:
+            disk = preferred_alias(disk, aliases[disk])
             identity = check_target(disk)
         except (ValueError, subprocess.CalledProcessError) as error:
             print(f"Skipping {disk}: {ui.explain(error)}", file=sys.stderr)

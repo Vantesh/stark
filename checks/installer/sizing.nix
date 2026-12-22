@@ -4,6 +4,12 @@ let
   hibernating = host.extendModules {
     modules = [ { systemd.sleep.settings.Sleep.AllowHibernation = true; } ];
   };
+  unattended = host.extendModules {
+    modules = [ { disko.devices.disk.main.content.partitions.luks.content.passwordFile = "/key"; } ];
+  };
+  redirected = host.extendModules {
+    modules = [ { disko.devices.lvm_vg.pool.lvs.root.content.device = "/dev/vdb"; } ];
+  };
   extraDisk = host.extendModules {
     modules = [
       {
@@ -19,6 +25,8 @@ in
 # Disko wipes all configured disks, even if the user confirmed only one.
 assert extraDisk.config.disko.devices.disk.data.device == "/dev/vdb";
 assert !(builtins.tryEval (sizesGiB 32 extraDisk)).success;
+assert !(builtins.tryEval (sizesGiB 32 unattended)).success;
+assert !(builtins.tryEval (sizesGiB 32 redirected)).success;
 assert
   sizesGiB 4 host == {
     esp = 5;

@@ -34,6 +34,7 @@ let
   inherit (config.system.build) toplevel destroyFormatMount;
   inherit (config.disko) devices;
   partitions = devices.disk.main.content.partitions;
+  luks = partitions.luks.content;
   sizeGiB =
     size:
     let
@@ -45,7 +46,8 @@ let
       builtins.fromJSON (builtins.head match);
   # The installer's label conflict check must cover the devices Disko will format.
   usesLabel = p: p.device == "/dev/disk/by-partlabel/${p.label}" && p.content.device == p.device;
-  volumes = devices.lvm_vg.pool.lvs.root.content.subvolumes;
+  inherit (devices.lvm_vg.pool) lvs;
+  volumes = lvs.root.content.subvolumes;
   installMounts = {
     "@home" = "/home";
     "@nix" = "/nix";
@@ -63,6 +65,19 @@ assert
 assert builtins.attrNames devices.disk == [ "main" ] || throw "Expected only disk.main";
 assert devices.disk.main.content.device == disk && config.disko.rootMountPoint == rootMountPoint;
 assert usesLabel partitions.ESP && usesLabel partitions.luks;
+assert
+  luks.name == "cryptroot"
+  && luks.content.device == "/dev/mapper/cryptroot"
+  && luks.content.vg == "pool"
+  &&
+    lib.mapAttrs (_: lv: lv.content.device) lvs == {
+      root = "/dev/pool/root";
+      swap = "/dev/pool/swap";
+    }
+  || throw "Disko must format only the confirmed drive's encrypted pool.";
+assert
+  luks.askPassword && !(luks.settings ? keyFile) && luks.additionalKeyFiles == [ ]
+  || throw "The Stark installer requires an interactive LUKS passphrase without key files.";
 assert !config.boot.lanzaboote.enable;
 assert devices.nodev."/".fsType == "tmpfs" && devices.nodev."/".mountpoint == "/";
 assert lib.mapAttrs (_: v: v.mountpoint) volumes == installMounts;
