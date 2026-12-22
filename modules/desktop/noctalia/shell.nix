@@ -42,6 +42,7 @@
   flake.modules.homeManager.desktop =
     {
       config,
+      lib,
       osConfig,
       pkgs,
       ...
@@ -49,27 +50,22 @@
     {
       persist.directories = [ "${config.xdg.stateHome}/noctalia" ];
       home.packages = [
-        pkgs.ddcutil
         # The recorder builds paths from HOME even when XDG variables are set.
-        (pkgs.symlinkJoin {
-          inherit (pkgs.gpu-screen-recorder) name;
-          paths = [ pkgs.gpu-screen-recorder ];
-          nativeBuildInputs = [ pkgs.makeWrapper ];
-          postBuild = ''
-            wrapProgram "$out/bin/gpu-screen-recorder" \
-              --run 'export HOME="''${XDG_DATA_HOME:-$HOME/.local/share}/gpu-screen-recorder"' \
-              --run '${pkgs.coreutils}/bin/mkdir -p -m 700 -- "$HOME" || exit 1'
-          '';
-        })
+        (pkgs.runCommand "gpu-screen-recorder" { nativeBuildInputs = [ pkgs.makeWrapper ]; } ''
+          makeWrapper ${lib.getExe pkgs.gpu-screen-recorder} "$out/bin/gpu-screen-recorder" \
+            --set HOME ${lib.escapeShellArg "${config.xdg.dataHome}/gpu-screen-recorder"} \
+            --run '${pkgs.coreutils}/bin/mkdir -p -m 700 -- "$HOME" || exit 1'
+        '')
         pkgs.wl-clipboard
-      ];
+      ]
+      ++ lib.optional osConfig.hardware.i2c.enable pkgs.ddcutil;
 
       programs.noctalia = {
         enable = true;
         # NixOS owns the executable and user service.
         package = null;
         settings = {
-          brightness.enable_ddcutil = true;
+          brightness = lib.mkIf osConfig.hardware.i2c.enable { enable_ddcutil = true; };
           calendar.enabled = true;
           location.auto_locate = true;
           shell = {

@@ -8,6 +8,8 @@
 let
   home = enabled.config.home-manager.users.alice;
   disabled = config.home-manager.users.alice;
+  withI2c = enabled.extendModules { modules = [ { hardware.i2c.enable = true; } ]; };
+  monitor = withI2c.config.home-manager.users.alice;
   defaults = home.xdg.mimeApps.defaultApplications;
   collision = enabled.extendModules {
     modules = [
@@ -27,6 +29,10 @@ let
 in
 {
   desktop =
+    assert !(home.programs.noctalia.settings.brightness.enable_ddcutil or false);
+    assert !(builtins.elem pkgs.ddcutil home.home.packages);
+    assert monitor.programs.noctalia.settings.brightness.enable_ddcutil;
+    assert builtins.elem pkgs.ddcutil monitor.home.packages;
     assert lib.all (apps: builtins.length apps == 1) (builtins.attrValues defaults);
     assert defaults ? "application/x-stark-probe";
     assert !(disabled.xdg.mimeApps.defaultApplications ? "application/x-stark-probe");
