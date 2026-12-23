@@ -16,7 +16,7 @@ complete -c stark -n __fish_use_subcommand -a diff -d 'Compare system generation
 complete -c stark -n __fish_use_subcommand -a prune -d 'Keep protected generations and the newest N (minimum and default 5)'
 
 set -l view '__fish_seen_subcommand_from inspect; and test (count (commandline -opc)) -eq 2'
-complete -c stark -n "$view" -a root -d 'List ephemeral root files'
+complete -c stark -n "$view" -a root -d 'List ephemeral root files outside /home and /tmp'
 complete -c stark -n "$view" -a home -d 'Preview home reset impact'
 complete -c stark -n "$view" -a persist -d 'Show mounts, persistent paths and SSH host keys'
 complete -c stark -n "$view" -a stale -d 'Report unclaimed paths under /persist'

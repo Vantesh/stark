@@ -1,4 +1,4 @@
-"""Maintain the local NixOS checkout and system profile."""
+"""Maintain the local NixOS checkout, system profile, and interactive TUI."""
 
 from __future__ import annotations
 
@@ -474,6 +474,12 @@ def keep_paths(paths: list[str], dry_run: bool, resume: bool, archive: bool) -> 
     keep.run(paths, dry_run, POLICY, archive)
 
 
+def run_tui() -> None:
+    from .tui import launch_tui
+
+    launch_tui()
+
+
 def command_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="stark", description=__doc__)
     commands = parser.add_subparsers(required=True)
@@ -545,6 +551,9 @@ def dispatch(argv: list[str]) -> None:
 
 def main() -> None:
     try:
+        if len(sys.argv) == 1 and sys.stdin.isatty() and sys.stdout.isatty():
+            run_tui()
+            return
         dispatch(sys.argv[1:])
     except KeyboardInterrupt:
         log("Cancelled.")

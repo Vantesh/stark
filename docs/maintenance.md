@@ -5,6 +5,12 @@
 
 ## Inspect the system
 
+Run `stark` in a terminal to browse [home data](storage.md#what-survives-a-reboot).
+Press `2` for system health or `3` for generations. Use `↑` and `↓` to see
+what changed from the previous available generation. Use `PgUp` and `PgDn`
+to scroll, `Enter` to expand the generation and `Esc` to go back.
+Press `q` to quit.
+
 `stark check` shows the checkout, failed units, boot overrides and
 the generations in use.
 

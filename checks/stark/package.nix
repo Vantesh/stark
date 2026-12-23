@@ -13,6 +13,22 @@ pkgs.runCommand "stark-cli" { } ''
   PATH= ${stark}/bin/stark inspect home --help | grep -F 'clears,persistent'
   if PATH= ${stark}/bin/stark inspect 2>error; then exit 1; fi
   grep -F 'profiles.storage' error
+  TERM=xterm-256color ${pkgs.python3.withPackages (ps: [ ps.pexpect ])}/bin/python3 - <<'PY'
+  import pexpect, signal
+
+  cli = pexpect.spawn("${stark}/bin/stark", dimensions=(24, 80), timeout=10)
+  cli.expect_exact("Quit")
+  cli.setwinsize(12, 48)
+  cli.kill(signal.SIGWINCH)
+  cli.expect_exact("Resize to")
+  cli.setwinsize(24, 80)
+  cli.kill(signal.SIGWINCH)
+  cli.expect_exact("Persistence")
+  cli.send("q")
+  cli.expect(pexpect.EOF)
+  cli.close()
+  assert cli.exitstatus == 0
+  PY
   if PATH= ${stark}/bin/stark update 2>error; then exit 1; fi
   grep -F 'checkout/.tack/pins.toml' error
 
