@@ -42,8 +42,6 @@
     in
     {
       devShells.default = pkgs.mkShell {
-        # Type-check the kitten against the packaged terminal's Python interface.
-        PYTHONPATH = "${pkgs.kitty.src}";
         packages =
           pythonTools
           ++ nixLinters
@@ -163,7 +161,7 @@
                 ruff format --check --no-cache .
                 # TODO: Once Nixpkgs ships Pyrefly >= 1.5.2, set strict, the checks/** default
                 # override and invalid-format-spec in pyproject.toml. Run Pyrefly once; keep linting in Ruff.
-                pyrefly check --preset strict --project-excludes 'checks/**' --search-path ${pkgs.kitty.src}
+                pyrefly check --preset strict --project-excludes 'checks/**'
                 pyrefly check checks
                 python3 -B -m pytest -q -p no:cacheprovider checks
                 touch "$out"

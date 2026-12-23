@@ -46,10 +46,7 @@ in
     in
     {
       fonts.fontconfig.enable = true;
-      home.packages = [
-        pkgs.inter
-        pkgs.nerd-fonts.jetbrains-mono
-      ];
+      home.packages = [ pkgs.inter ];
       fonts.fontconfig.defaultFonts = {
         sansSerif = [ "Inter" ];
         monospace = [ "JetBrainsMono Nerd Font" ];
