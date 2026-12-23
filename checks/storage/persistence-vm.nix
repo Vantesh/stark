@@ -2,16 +2,22 @@ let
   pins = import ../../.tack { };
   pkgs = pins.nixpkgs.legacyPackages.x86_64-linux;
   inherit (pkgs) lib;
-  stark = import ../../modules/apps/stark/package.nix { inherit pkgs; };
+  uid = 1001;
   common = {
+    imports = [
+      (import ../../modules/system/sudo.nix).flake.modules.nixos.system
+      { options.stark.user = lib.mkOption { default = "alice"; }; }
+    ];
     virtualisation = {
       diskImage = null;
       emptyDiskImages = [ 2048 ];
       memorySize = 1500;
     };
+    # Disable test-instrumentation's passwordless root, including on the seed VM.
+    users.users.root.hashedPasswordFile = null;
     users.users.alice = {
       isNormalUser = true;
-      uid = 1000;
+      inherit uid;
     };
     boot.supportedFilesystems = [ "btrfs" ];
     environment.systemPackages = with pkgs; [
@@ -24,29 +30,41 @@ let
   };
   device = "/dev/pool/root";
   swap = "/dev/pool/swap";
-
   direnv = lib.getExe pkgs.direnv;
   git = lib.getExe pkgs.git;
-  fs = name: {
+  layout = import ../../modules/system/storage/disk.nix { config.networking.hostName = "client"; };
+  inherit (layout.disko.devices.lvm_vg.pool.lvs.root.content) subvolumes;
+  volumes = lib.mapAttrs' (name: v: lib.nameValuePair v.mountpoint name) subvolumes;
+  fs = path: name: {
     inherit device;
     fsType = "btrfs";
     neededForBoot = true;
     options = [
       "nodiscard"
-      "subvol=@${name}"
-    ];
+      "subvol=${name}"
+    ]
+    ++ lib.optional (path == "/persist") "x-gvfs-trash";
   };
   client = {
     imports = [
       common
+      pins.disko.nixosModules.disko
+      ../../modules/system/storage/disk.nix
       pins.preservation.nixosModules.default
       ../../modules/system/storage/persistence.nix
       pins.home-manager.nixosModules.home-manager
       ../../modules/system/storage/snapshots.nix
       (import ../../modules/system/logging.nix).flake.modules.nixos.system
     ];
-    options.stark.user = lib.mkOption { default = "alice"; };
     config = {
+      # The rescue VM creates the pool directly on an encrypted virtual disk.
+      disko.enableConfig = false;
+      services.gvfs.enable = true;
+      # Missing bind sources must be private and writable before user activation.
+      systemd.services.home-manager-alice.preStart = ''
+        test "$(stat -c %u:%a /home/alice/Documents)" = ${toString uid}:700
+        test "$(stat -c %u:%a /home/alice/.cache)" = ${toString uid}:700
+      '';
       # Only take snapshots after the test has written its fixtures.
       systemd.timers.stark-snapshots.wantedBy = lib.mkForce [ ];
       home-manager = {
@@ -64,9 +82,15 @@ let
             (import ../../modules/agents/opencode { inherit pins; }).flake.modules.homeManager.opencode
           ];
           xdg.enable = true;
-          home.stateVersion = lib.trivial.release;
-          home.file.".config/demo/generated".text = "managed";
-          persist.directories = [ "/home/alice/.local/share/demo" ];
+          home = {
+            stateVersion = lib.trivial.release;
+            file.".config/demo/generated".text = "managed";
+            file.".cache/demo/index".text = "generated";
+          };
+          persist.directories = [
+            "/home/alice/.local/share/demo"
+            "/home/alice/.local/state/stark"
+          ];
         };
       };
       preservation.preserveAt."/persist".directories = [
@@ -75,10 +99,6 @@ let
       swapDevices = [ { device = swap; } ];
       boot = {
         resumeDevice = swap;
-        tmp = {
-          useTmpfs = true;
-          tmpfsSize = "4G";
-        };
         initrd = {
           services.lvm.enable = true;
           systemd.contents."/etc/testkey".text = "fixture";
@@ -96,22 +116,15 @@ let
             target = "/nix/.ro-store";
           };
         };
-        fileSystems = {
+        fileSystems = lib.mapAttrs fs volumes // {
           "/" = {
-            device = "tmpfs";
             fsType = "tmpfs";
             options = [
               "mode=755"
-              "size=2G"
+              "nosuid"
+              "nodev"
             ];
           };
-          "/home" = fs "home";
-          "/nix" = fs "nix";
-          "/persist" = fs "persist";
-          "/var/tmp" = fs "tmp";
-          "/var/log" = fs "log";
-          "/var/cache" = fs "cache";
-          "/.snapshots" = fs "snapshots";
         };
       };
     };
@@ -120,15 +133,15 @@ in
 pkgs.testers.runNixOSTest {
   name = "persistence-tmpfs";
   nodes = {
-    rescue = { nodes, ... }: {
-      environment.etc."stark/persistence.json".text =
-        nodes.client.environment.etc."stark/persistence.json".text;
+    rescue = {
       imports = [ common ];
     };
     inherit client;
     wrong = {
       imports = [ client ];
-      virtualisation.fileSystems."/var/cache" = lib.mkForce (fs "tmp");
+      virtualisation.fileSystems."/var/cache" =
+        lib.mkForce
+          client.config.virtualisation.fileSystems."/var/tmp";
     };
     missing = {
       imports = [ client ];
@@ -137,277 +150,305 @@ pkgs.testers.runNixOSTest {
       );
     };
     rebuilt = {
-      imports = [ client ];
-      environment.etc."rebuilt".text = "rebuilt";
+      imports = [
+        client
+      ];
+      users.users.alice.homeMode = "0700";
     };
   };
-  testScript = ''
-    import shutil
+  testScript =
+    { nodes, ... }:
+    let
+      stark = import ../../modules/apps/stark/package.nix {
+        inherit pkgs;
+        inherit (nodes.client.home-manager.users.alice.lib.stark) checkout;
+      };
+    in
+    ''
+      import shutil
 
-    rescue.wait_for_unit("multi-user.target")
-    rescue.succeed("""
-      set -eu
-      printf fixture | cryptsetup luksFormat --pbkdf pbkdf2 --pbkdf-force-iterations 1000 --batch-mode --key-file=- /dev/vda
-      printf fixture | cryptsetup open --key-file=- /dev/vda cryptroot
-      vgcreate pool /dev/mapper/cryptroot
-      lvcreate -L 128M -n swap pool
-      lvcreate -l 100%FREE -n root pool
-      mkswap ${swap}
-      mkfs.btrfs ${device}
-      mkdir /pool
-      mount ${device} /pool
-      for n in @home @nix @persist @tmp @log @cache @snapshots; do btrfs subvolume create "/pool/$n"; done
-      mount --mkdir -t tmpfs -o size=2G,mode=755 tmpfs /target
-      cd /target
-      mkdir -p etc home nix var/lib/{systemd,sbctl/keys}
-      mount -o subvol=@home ${device} home
-      mount -o subvol=@nix ${device} nix
-      printf '%s\n' alice:First-fixture42 root:First-fixture42 | chpasswd
-      cp -p /etc/{machine-id,passwd,group,shadow,subuid,subgid} etc/
-      cp -a /var/lib/nixos var/lib/
-      cp -a /home/alice home/
-      runuser -u alice -- unshare --map-auto --map-root-user sh -ec '
-        umask 077
-        echo layer > home/alice/container-layer
-        chown 42:42 home/alice/container-layer
-      '
-      for key in db KEK PK; do
-        mkdir var/lib/sbctl/keys/$key
-        for ext in key pem; do echo synthetic > var/lib/sbctl/keys/$key/$key.$ext; done
-      done
-      mkdir -m 1777 tmp var/tmp
-      mkdir -p var/log var/cache
-      touch var/cache/seed
-      runuser -u alice -- mkdir -p home/alice/.cache
-      runuser -u alice -- touch home/alice/.cache/seed
-      touch etc/seed tmp/seed var/tmp/seed var/log/seed nix/marker
-      python3 ${../../installer}/seed.py alice /target "$(cat /etc/stark/persistence.json)"
-      cmp etc/shadow /pool/@persist/etc/shadow
-      test ! -e home/alice/.cache/seed
-      grep -Fx etc/shadow /pool/@persist/.required
-      test ! -e /pool/@persist/var/lib/systemd/random-seed
-      cd /
-      umount -R /target
-      umount /pool
-      vgchange -an pool
-      cryptsetup close cryptroot
-    """)
-    mid = rescue.succeed("cat /etc/machine-id")
-    ranges = "grep '^alice:' /etc/subuid /etc/subgid"
-    original_ranges = rescue.succeed(ranges)
-    def boot_from(previous: QemuMachine, current: QemuMachine, marker: str) -> None:
-        previous.shutdown()
-        if previous is rescue:
-            # Give each bad mount an otherwise bootable disk.
-            for broken in (wrong, missing):
-                shutil.copyfile(rescue.state_dir / "empty0.qcow2", broken.state_dir / "empty0.qcow2")
-        (previous.state_dir / "empty0.qcow2").rename(current.state_dir / "empty0.qcow2")
-        current.start()
-        current.wait_for_console_text("Switching root", timeout=60)
-        current.wait_for_unit("multi-user.target", timeout=70)
-        current.wait_for_unit("home-manager-alice.service")
-        current.succeed("""
-          set -eu
-          cd /home/alice
-          for path in .config .local/share .local/state; do
-            test "$(findmnt -nr -M "$path" -o FSTYPE)" = tmpfs
-            test "$(stat -c %U:%a "$path")" = alice:700
-            test ! -e "$path/temporary"
-            runuser -u alice -- touch "$path/temporary"
-          done
-          grep -Fx managed .config/demo/generated
-          test ! -e .config/demo/settings
-          runuser -u alice -- touch .config/demo/settings
-          runuser -u alice -- ${stark}/bin/stark inspect home > /tmp/preview
-          grep -Fx 'disposable\t.config/demo/settings' /tmp/preview
-          grep -Fx 'durable\t.local/share/demo' /tmp/preview
-          mkdir -p /persist/home/alice/.config/disabled
-          ${stark}/bin/stark inspect stale > /tmp/stale
-          grep -Fx home/alice/.config/disabled /tmp/stale
-          mount --bind /tmp /persist/home/alice/.config/disabled
-          if ${stark}/bin/stark inspect stale; then exit 1; fi
-          umount /persist/home/alice/.config/disabled
-        """)
-        assert current.succeed(ranges) == original_ranges
-        current.succeed(f"""
-          set -eu
-          runuser -u alice -- unshare --map-auto --map-root-user sh -ec '
-            test "$(stat -c %u:%g /home/alice/container-layer)" = 42:42
-            grep -qx layer /home/alice/container-layer
-          '
+      rescue.wait_for_unit("multi-user.target")
+      rescue.succeed("""
+        set -eu
+        printf fixture | cryptsetup luksFormat --pbkdf pbkdf2 --pbkdf-force-iterations 1000 --batch-mode --key-file=- /dev/vda
+        printf fixture | cryptsetup open --key-file=- /dev/vda cryptroot
+        vgcreate pool /dev/mapper/cryptroot
+        lvcreate -L 128M -n swap pool
+        lvcreate -l 100%FREE -n root pool
+        mkswap ${swap}
+        mkfs.btrfs ${device}
+        mkdir /pool
+        mount ${device} /pool
+        for name in ${lib.escapeShellArgs (lib.attrNames subvolumes)}; do
+          btrfs subvolume create "/pool/$name"
+          chmod 0755 "/pool/$name"
+        done
+        persist=/pool/${volumes."/persist"}
+        chmod 0700 "$persist" /pool/${volumes."/.snapshots"}
+        chmod 1777 /pool/${volumes."/var/tmp"}
+        mkdir -p "$persist"/{etc,var/lib/sbctl/keys/db}
+        echo alice:First-fixture42 | chpasswd
+        cp -p /etc/{machine-id,passwd,group,shadow,subuid,subgid} "$persist/etc/"
+        mkdir "$persist/var/lib/nixos"
+        cp -p /var/lib/nixos/{uid-map,gid-map,auto-subuid-map} "$persist/var/lib/nixos/"
+        echo synthetic > "$persist/var/lib/sbctl/keys/db/db.key"
+        touch /pool/${volumes."/var/tmp"}/seed /pool/${volumes."/var/log"}/seed
+        touch /pool/${volumes."/var/cache"}/seed /pool/${volumes."/nix"}/marker
+        install -d -o alice -g users -m 700 "$persist/home/alice"
+        printf '%s\n' etc/{machine-id,passwd,group,shadow,subuid,subgid} var/lib/nixos/{uid-map,gid-map,auto-subuid-map} > "$persist/.required"
+        cd "$persist/home/alice"
+        runuser -u alice -- unshare --map-auto --map-root-user sh -ec '
+          umask 077
+          mkdir Projects
+          echo layer > Projects/container-layer
+          chown 42:42 Projects/container-layer
+        '
+        cd /
+        umount /pool
+        vgchange -an pool
+        cryptsetup close cryptroot
+      """)
+      machine_id = rescue.succeed("cat /etc/machine-id")
+      ranges = "grep '^alice:' /etc/subuid /etc/subgid"
+      original_ranges = rescue.succeed(ranges)
+      def check_accounts(current: QemuMachine, password: str) -> None:
+          current.succeed(
+              "grep -q '^root:!:' /etc/shadow",
+              "grep -q '^root:!:' /persist/etc/shadow",
+              f"echo {password} | pamtester login alice authenticate acct_mgmt",
+              f"echo {password} | runuser -u alice -- sudo -k -S test -r /etc/shadow",
+          )
+
+      def boot_from(previous: QemuMachine, current: QemuMachine, marker: str) -> None:
+          previous.shutdown()
+          if previous is rescue:
+              # Give each bad mount an otherwise bootable disk.
+              for broken in (wrong, missing):
+                  shutil.copyfile(rescue.state_dir / "empty0.qcow2", broken.state_dir / "empty0.qcow2")
+          (previous.state_dir / "empty0.qcow2").rename(current.state_dir / "empty0.qcow2")
+          current.start()
+          current.wait_for_console_text("Switching root", timeout=60)
+          current.wait_for_unit("multi-user.target", timeout=70)
+          current.wait_for_unit("home-manager-alice.service")
+          current.succeed("""
+            set -eu
+            cd /home/alice
+            . .config/user-dirs.dirs
+            test "$XDG_PROJECTS_DIR" = /persist/home/alice/Projects
+            test "$XDG_DOWNLOAD_DIR" = /persist/home/alice/Downloads
+            test "$(stat -c %U:%a /persist/home/alice)" = alice:700
+            test "$(stat -c %U:%a /persist/.Trash-${toString uid})" = alice:700
+            for dir in Desktop Documents Downloads Music Pictures Public Templates Videos Projects .ssh; do
+              test "$(findmnt -nr -M "$dir" -o FSROOT)" = "/@persist/home/alice/$dir"
+              test "$(stat -c %U:%a "$dir")" = alice:700
+            done
+            runuser -u alice -- test ! -r /persist
+            runuser -u alice -- test ! -x /persist/etc
+            runuser -u alice -- test ! -x /persist/var
+            for path in . .config .local .local/share .local/state; do
+              test "$(stat -c %U:%a "$path")" = alice:700
+              test ! -e "$path/temporary"
+              runuser -u alice -- touch "$path/temporary"
+            done
+            grep -Fx managed .config/demo/generated
+            grep -Fx generated .cache/demo/index
+            test ! -e .config/demo/settings
+            runuser -u alice -- touch .config/demo/settings
+            runuser -u alice -- ${stark}/bin/stark inspect home > /tmp/preview
+            grep -Fx 'disposable\t.config/demo/settings' /tmp/preview
+            grep -Fx 'durable\t.local/share/demo' /tmp/preview
+            grep -Fx 'durable\tProjects' /tmp/preview
+            grep -Fx 'disposable\ttemporary' /tmp/preview
+            mkdir -p /persist/home/alice/.config/disabled
+            ${stark}/bin/stark inspect stale > /tmp/stale
+            grep -Fx home/alice/.config/disabled /tmp/stale
+            mount --bind /tmp /persist/home/alice/.config/disabled
+            if ${stark}/bin/stark inspect stale; then exit 1; fi
+            umount /persist/home/alice/.config/disabled
+          """)
+          assert current.succeed(ranges) == original_ranges
+          current.succeed(f"""
+            set -eu
+            runuser -u alice -- unshare --map-auto --map-root-user sh -ec '
+              test "$(stat -c %u:%g /persist/home/alice/Projects/container-layer)" = 42:42
+              grep -qx layer /persist/home/alice/Projects/container-layer
+            '
             runuser -u alice -- test -x /home/alice/.config/opencode/skills/task-management/tasks
-          test "$(stat -c %u:%g:%a /var/tmp)" = 0:0:1777
-          test -f /var/tmp/{marker}
-          test -f /var/log/{marker}
-          test "$(stat -c %u:%g:%a /var/cache)" = 0:0:755
-          test "$(stat -c %U:%a /var/cache/users/alice)" = alice:700
-          test -f /var/cache/seed
-          test /home/alice/.cache/{marker} -ef /var/cache/users/alice/{marker}
-          runuser -u nobody -- test ! -r /var/cache/users/alice/{marker}
-          test "$(stat -c %u:%g:%a /.snapshots)" = 0:0:700
-          runuser -u alice -- test ! -r /.snapshots
-          test -f /nix/marker
-          test "$(readlink -f ${swap})" = "$(readlink -f $(swapon --noheadings --show=NAME))"
-          test ! -e /etc/{marker}
-          test ! -e /tmp/{marker}
-        """)
+            test -f /var/tmp/{marker}
+            test -f /var/log/{marker}
+            test "$(stat -c %u:%g:%a /var/cache)" = 0:0:755
+            test "$(stat -c %U:%a /var/cache/home/alice)" = alice:700
+            test -f /var/cache/seed
+            test /home/alice/.cache -ef /var/cache/home/alice/.cache
+            runuser -u nobody -- test ! -x /var/cache/home/alice/.cache
+            test "$(stat -c %u:%g:%a /.snapshots)" = 0:0:700
+            runuser -u alice -- test ! -r /.snapshots
+            test -f /nix/marker
+            test "$(readlink -f ${swap})" = "$(readlink -f $(swapon --noheadings --show=NAME))"
+            test ! -e /etc/{marker}
+            test ! -e /tmp/{marker}
+          """)
 
-    boot_from(rescue, client, "seed")
-    personal = "Desktop Documents Downloads Music Pictures Public Templates Videos Projects .ssh .local/bin .local/share/demo 'New folder'"
-    client.succeed(f"""
-      cd /home/alice
-      runuser -u alice -- sh -ec '
-        umask 077
-        ${git} config --global user.name Alice
-        ${git} config --global user.email alice@example.org
-        ${git} init project-repo
-        ${git} -C project-repo commit --allow-empty -m initial
-        echo loose > note
-        echo discarded > discard
-        ${pkgs.glib.bin}/bin/gio trash discard
-        test -L .local/share/Trash
-        test "$(stat -Lc %U:%a .local/share/Trash)" = alice:700
-        for app in bash less; do
-          history=.local/state/$app/history
-          echo old > "$history"
-          echo command > "$history.new"
-          mv "$history.new" "$history"
-        done
-        mkdir trusted denied
-        echo "export TRUSTED=yes" > trusted/.envrc
-        cp trusted/.envrc denied/
-        ${direnv} allow trusted
-        ${direnv} allow denied
-        # A denial must still win when the previously approved content returns.
-        echo changed > denied/.envrc
-        ${direnv} deny denied
-        cp trusted/.envrc denied/
-        echo value > .config/fish/new
-        mv .config/fish/new .config/fish/fish_variables
-        echo history > .local/share/fish/fish_history
-        for dir do
-          mkdir -p "$dir"
-          echo durable > "$dir/keep"
-        done
-      ' sh {personal}
-    """)
-    original = client.succeed("readlink -f /run/booted-system")
-    key = "var/lib/systemd/credential.secret"
-    client.succeed(f"""
-      set -eu
-      rm -f /{key}
-      systemd-creds setup
-      sha256sum < /{key} > /home/alice/secret.sha256
-    """)
-    client.wait_until_succeeds(f"cmp /{key} /persist/{key} && grep -Fx {key} /persist/.required", timeout=30)
-    client.succeed(f"rm /{key}", "echo 'watcher:x:12345:' >> /etc/group")
-    client.wait_until_succeeds("grep -Fx 'watcher:x:12345:' /persist/etc/group", timeout=30)
-    client.succeed(f"sha256sum -c /home/alice/secret.sha256 < /persist/{key}")
-    client.succeed("echo First-fixture42 | pamtester login alice authenticate")
-      client.succeed("runuser -u alice -- touch /home/alice/.local/share/opencode/session-marker /home/alice/.local/state/opencode/history-marker")
-    # passwd must save synchronously, even without the account watcher.
-    client.succeed("systemctl stop save-accounts.path save-accounts.service")
-    client.succeed("printf 'First-fixture42\\nSecond-fixture73\\nSecond-fixture73\\n' | runuser -u alice -- passwd")
-    client.succeed("cmp /etc/shadow /persist/etc/shadow")
-    client.succeed("echo registration > /var/lib/test-service/state")
-    client.succeed("""
-      set -eu
-      systemctl cat stark-snapshots.timer | grep -Fx OnCalendar=hourly
-      cd /.snapshots
-      runuser -u alice -- sh -c 'umask 077; echo original > /home/alice/project'
-      btrfs subvolume snapshot -r /home manual/home.20000101T0000
-      for name in home persist; do
-        btrfs subvolume snapshot -r /$name auto/$name.20000101T0000
-      done
-      systemctl start stark-snapshots.service
-      test -f manual/home.20000101T0000/alice/project
-      for name in home persist; do
-        test ! -e auto/$name.20000101T0000
-        btrfs property get -ts auto/$name.* ro | grep -Fx ro=true
-      done
-      test "$(ls auto | wc -l)" = 2
-      test ! -e auto/home.*/alice/.cache/seed
-      grep -Fx discarded auto/home.*/alice/.local/Trash/files/discard
-      grep -Fx durable auto/persist.*/home/alice/.local/share/demo/keep
-      grep -Fx command auto/persist.*/home/alice/.local/state/bash/history
-      for path in .config .local/share .local/state; do
-        test -z "$(ls -A auto/home.*/alice/$path)"
-      done
-      echo newer > /home/alice/project
-      rm /var/lib/test-service/state
-      mkdir /tmp/recovered
-      cp -a auto/home.*/alice/project auto/persist.*/var/lib/test-service/state /tmp/recovered/
-      grep -Fx original /tmp/recovered/project
-      test "$(stat -c %U:%a /tmp/recovered/project)" = alice:600
-      grep -Fx registration /tmp/recovered/state
-      grep -Fx newer /home/alice/project
-      test ! -e /var/lib/test-service/state
-      cp -a /tmp/recovered/state /var/lib/test-service/
-    """)
-    for previous, current, marker in ((client, rebuilt, "first"), (rebuilt, client, "second")):
-        previous.succeed(f"touch /etc/{marker} /tmp/{marker} /var/tmp/{marker} /var/log/{marker}")
-        previous.succeed(f"runuser -u alice -- touch /home/alice/.cache/{marker}")
-        boot_id = previous.succeed("cat /proc/sys/kernel/random/boot_id").strip().replace("-", "")
-        previous.succeed(f"runuser -u alice -- systemd-cat echo stark-journal-{marker}", "journalctl --sync")
-        boot_from(previous, current, marker)
-        current.succeed(f"""
-          set -eu
-          cd /home/alice
-          grep -Fx loose note
-          grep -Fx discarded .local/share/Trash/files/discard
-          grep -Fx command .local/state/bash/history
-          grep -Fx command .local/state/less/history
-          runuser -u alice -- sh -ec '
-            test "$(${git} config --file .config/git/config user.name)" = Alice
-            test "$(${git} config user.email)" = alice@example.org
-            test "$(${git} config pull.rebase)" = true
-            cmp trusted/.envrc denied/.envrc
-            test "$(${direnv} exec trusted printenv TRUSTED)" = yes
-            ${direnv} exec denied sh -c "! printenv TRUSTED"
-          '
-          grep -Fx value .config/fish/fish_variables
-          grep -Fx history .local/share/fish/fish_history
-          for dir in {personal}; do
-            grep -Fx durable "$dir/keep"
+      boot_from(rescue, client, "seed")
+      check_accounts(client, "First-fixture42")
+      personal = "Desktop Documents Downloads Music Pictures Public Templates Videos Projects .ssh .local/share/demo"
+      client.succeed(f"""
+        cd /home/alice
+        runuser -u alice -- sh -ec '
+          umask 077
+          ${git} config --global user.name Alice
+          ${git} config --global user.email alice@example.org
+          echo loose > note
+          mkdir .local/bin "New folder"
+          . .config/user-dirs.dirs
+          echo discarded > "$XDG_DOWNLOAD_DIR/discard"
+          mv --no-copy "$XDG_DOWNLOAD_DIR/discard" "$XDG_PROJECTS_DIR/discard"
+          ${pkgs.glib.bin}/bin/gio trash "$XDG_PROJECTS_DIR/discard"
+          for app in bash less; do
+            history=.local/state/$app/history
+            echo old > "$history"
+            echo command > "$history.new"
+            mv "$history.new" "$history"
           done
-          test "$(stat -c %U:%a .ssh/keep)" = alice:600
-        """)
-        current.succeed("systemctl is-active systemd-journal-flush.service")
-        # The user may have no entries from the current boot yet.
-        for reader in ("journalctl -b -1", f"runuser -u alice -- journalctl --user -b {boot_id}"):
-            current.succeed(f"{reader} -o cat --no-pager | grep -Fx stark-journal-{marker}")
-        if current is rebuilt:
-            assert current.succeed("readlink -f /run/booted-system") != original
-            current.succeed("test -e /etc/rebuilt")
-        else:
-            assert current.succeed("readlink -f /run/booted-system") == original
-            current.succeed("test ! -e /etc/rebuilt")
-        assert current.succeed("cat /etc/machine-id") == mid
-        current.succeed("grep -qx registration /var/lib/test-service/state")
-        current.succeed("echo Second-fixture73 | pamtester login alice authenticate")
-        current.fail("echo First-fixture42 | pamtester login alice authenticate")
-        current.succeed(f"sha256sum -c /home/alice/secret.sha256 < /{key}")
-        current.succeed("grep synthetic /var/lib/sbctl/keys/db/db.key")
+          cd "$XDG_PROJECTS_DIR"
+          mkdir trusted denied
+          echo "export TRUSTED=yes" > trusted/.envrc
+          cp trusted/.envrc denied/
+          ${direnv} allow trusted
+          ${direnv} allow denied
+          # A denial must still win when the previously approved content returns.
+          echo changed > denied/.envrc
+          ${direnv} deny denied
+          cp trusted/.envrc denied/
+          cd "$HOME"
+          echo value > .config/fish/new
+          mv .config/fish/new .config/fish/fish_variables
+          echo history > .local/share/fish/fish_history
+          for dir do
+            mkdir -p "$dir"
+            echo durable > "$dir/keep"
+          done
+        ' sh {personal}
+      """)
+      original_system = client.succeed("readlink -f /run/booted-system")
+      key = "var/lib/systemd/credential.secret"
+      client.succeed(f"""
+        set -eu
+        rm -f /{key}
+        systemd-creds setup
+        sha256sum < /{key} > /persist/home/alice/Projects/secret.sha256
+      """)
+      client.wait_until_succeeds(f"cmp /{key} /persist/{key} && grep -Fx {key} /persist/.required", timeout=30)
+      client.succeed(f"rm /{key}", "echo 'watcher:x:12345:' >> /etc/group")
+      client.wait_until_succeeds("grep -Fx 'watcher:x:12345:' /persist/etc/group", timeout=30)
+      client.succeed(f"sha256sum -c /persist/home/alice/Projects/secret.sha256 < /persist/{key}")
+      client.succeed("runuser -u alice -- touch /home/alice/.local/share/opencode/session-marker /home/alice/.local/state/opencode/history-marker")
+      # passwd must save synchronously, even without the account watcher.
+      client.succeed("systemctl stop save-accounts.path save-accounts.service")
+      client.succeed("printf 'First-fixture42\\nSecond-fixture73\\nSecond-fixture73\\n' | runuser -u alice -- passwd")
+      client.succeed("cmp /etc/shadow /persist/etc/shadow")
+      check_accounts(client, "Second-fixture73")
+      client.succeed("echo registration > /var/lib/test-service/state")
+      client.succeed("""
+        set -eu
+        cd /.snapshots
+        runuser -u alice -- sh -c 'umask 077; echo original > /persist/home/alice/Projects/project'
+        btrfs subvolume snapshot -r /persist manual/persist.20000101T0000
+        btrfs subvolume snapshot -r /persist auto/persist.20000101T0000
+        systemctl start stark-snapshots.service
+        test -f manual/persist.20000101T0000/home/alice/Projects/project
+        test ! -e auto/persist.20000101T0000
+        btrfs property get -ts auto/persist.* ro | grep -Fx ro=true
+        test "$(ls auto | wc -l)" = 1
+        test ! -e auto/persist.*/home/alice/.cache
+        grep -Fx discarded auto/persist.*/.Trash-${toString uid}/files/discard
+        grep -Fx durable auto/persist.*/home/alice/.local/share/demo/keep
+        grep -Fx command auto/persist.*/home/alice/.local/state/bash/history
+        test ! -e auto/persist.*/home/alice/note
+        echo newer > /persist/home/alice/Projects/project
+        rm /var/lib/test-service/state
+        mkdir /tmp/recovered
+        cp -a auto/persist.*/home/alice/Projects/project auto/persist.*/var/lib/test-service/state /tmp/recovered/
+        grep -Fx original /tmp/recovered/project
+        test "$(stat -c %U:%a /tmp/recovered/project)" = alice:600
+        grep -Fx registration /tmp/recovered/state
+        grep -Fx newer /persist/home/alice/Projects/project
+        test ! -e /var/lib/test-service/state
+        cp -a /tmp/recovered/state /var/lib/test-service/
+      """)
+      for previous, current, marker in ((client, rebuilt, "first"), (rebuilt, client, "second")):
+          previous.succeed(f"touch /etc/{marker} /var/log/{marker}")
+          previous.succeed(f"runuser -u alice -- touch /tmp/{marker} /var/tmp/{marker} /home/alice/.cache/{marker}")
+          boot_id = previous.succeed("cat /proc/sys/kernel/random/boot_id").strip().replace("-", "")
+          previous.succeed(f"runuser -u alice -- systemd-cat echo stark-journal-{marker}", "journalctl --sync")
+          boot_from(previous, current, marker)
+          check_accounts(current, "Second-fixture73")
+          current.succeed(f"""
+            set -eu
+            cd /home/alice
+            test -f .cache/{marker}
+            for path in note .local/bin "New folder"; do test ! -e "$path"; done
+            grep -Fx discarded /persist/.Trash-${toString uid}/files/discard
+            systemctl start user@${toString uid}.service
+            runuser -u alice -- env XDG_RUNTIME_DIR=/run/user/${toString uid} sh -ec '
+              gio=${pkgs.glib.bin}/bin/gio
+              item=$("$gio" list trash:/// | grep discard)
+              "$gio" trash --restore "trash:///$item"
+              . .config/user-dirs.dirs
+              grep -Fx discarded "$XDG_PROJECTS_DIR/discard"
+              "$gio" trash "$XDG_PROJECTS_DIR/discard"
+            '
+            grep -Fx command .local/state/bash/history
+            grep -Fx command .local/state/less/history
+            runuser -u alice -- sh -ec '
+              test "$(${git} config --file .config/git/config user.name)" = Alice
+              test "$(${git} config user.email)" = alice@example.org
+              test "$(${git} config pull.rebase)" = true
+              cd /persist/home/alice/Projects
+              cmp trusted/.envrc denied/.envrc
+              test "$(${direnv} exec trusted printenv TRUSTED)" = yes
+              ${direnv} exec denied sh -c "! printenv TRUSTED"
+            '
+            grep -Fx value .config/fish/fish_variables
+            grep -Fx history .local/share/fish/fish_history
+            for dir in {personal}; do
+              grep -Fx durable "$dir/keep"
+            done
+            test "$(stat -c %U:%a .ssh/keep)" = alice:600
+          """)
+          # The user may have no entries from the current boot yet.
+          for reader in ("journalctl -b -1", f"runuser -u alice -- journalctl --user -b {boot_id}"):
+              current.succeed(f"{reader} -o cat --no-pager | grep -Fx stark-journal-{marker}")
+          if current is rebuilt:
+              assert current.succeed("readlink -f /run/booted-system") != original_system
+          else:
+              assert current.succeed("readlink -f /run/booted-system") == original_system
+          assert current.succeed("cat /etc/machine-id") == machine_id
+          current.succeed("grep -qx registration /var/lib/test-service/state")
+          current.fail("echo First-fixture42 | pamtester login alice authenticate")
+          current.fail("echo First-fixture42 | runuser -u alice -- sudo -k -S id -u")
+          current.succeed(f"sha256sum -c /persist/home/alice/Projects/secret.sha256 < /{key}")
+          current.succeed("grep synthetic /var/lib/sbctl/keys/db/db.key")
           current.succeed("test -f /home/alice/.local/share/opencode/session-marker && test -f /home/alice/.local/state/opencode/history-marker")
-    client.succeed("""
-      set -eu
-      systemctl stop save-accounts.path save-accounts.service
-      seed=var/lib/systemd/random-seed
-      grep -Fx "$seed" /persist/.required
-      test "$(stat -c %u:%g:%a /$seed)" = 0:0:600
-      before=$(sha256sum < /$seed)
-      systemctl stop systemd-random-seed.service
-      test -s /$seed
-      test "$(sha256sum < /$seed)" != "$before"
-      cmp /$seed /persist/$seed
-      rm /persist/etc/shadow
-    """)
-    client.shutdown()
-    for broken in (client, wrong, missing):
-        reason = "Missing persistent etc/shadow" if broken is client else "Expected @cache at /sysroot/var/cache"
-        broken.start()
-        # The mount failure can trigger emergency mode before the diagnostic arrives.
-        broken.wait_for_console_text(f"(?s)^(?=.*{reason})(?=.*Reached target Emergency Mode)", timeout=60)
-        broken.crash()
-  '';
+      client.succeed("""
+        set -eu
+        systemctl stop save-accounts.path save-accounts.service
+        seed=var/lib/systemd/random-seed
+        grep -Fx "$seed" /persist/.required
+        test "$(stat -c %u:%g:%a /$seed)" = 0:0:600
+        before=$(sha256sum < /$seed)
+        systemctl stop systemd-random-seed.service
+        test -s /$seed
+        test "$(sha256sum < /$seed)" != "$before"
+        cmp /$seed /persist/$seed
+        rm /persist/etc/shadow
+      """)
+      client.shutdown()
+      for broken in (client, wrong, missing):
+          reason = "Missing persistent etc/shadow" if broken is client else "Expected @cache at /sysroot/var/cache"
+          broken.start()
+          # The mount failure can trigger emergency mode before the diagnostic arrives.
+          broken.wait_for_console_text(f"(?s)^(?=.*{reason})(?=.*Reached target Emergency Mode)", timeout=60)
+          broken.crash()
+    '';
 }

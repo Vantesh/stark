@@ -71,6 +71,21 @@ Neither changes a host without `profiles.storage`.
 Run `stark boot` and reboot. Check `findmnt -T ~/.local/share/NAME`
 before [restoring the data](recovery.md#restore-application-data).
 
+## Before rebooting
+
+Copy files you need from temporary filesystems to a folder such as `~/Documents`.
+
+| Command | What to look for |
+| --- | --- |
+| `stark inspect home --filter clears` | Files that reset on reboot. Run as your user. |
+| `stark inspect home --filter persistent` | Verified personal folders, app data and caches. |
+| `stark inspect root` | Regular files on `/`, including boot-generated files. Check `/home`, `/tmp` and other mounts separately. |
+| `stark inspect root --include-saved` | Also show mutable files Stark saves, such as `/etc/passwd`. |
+| `stark inspect persist` | Required mounts, accounts, keys, metadata and declared service and home paths. |
+| `stark inspect stale` | Unclaimed data under `/persist`. **Unclaimed doesn’t mean safe to delete.** |
+
+Use `findmnt -T PATH` to investigate a mount mismatch.
+
 ## Local snapshots
 
 [Restore files](recovery.md#restore-files-from-a-snapshot) from hourly snapshots

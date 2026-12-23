@@ -4,22 +4,20 @@ from __future__ import annotations
 
 import argparse
 import fcntl
-import json
 import os
 import re
 import shutil
-import stat
 import subprocess
 import sys
 import time
 import tomllib
 from collections.abc import Iterator
 from pathlib import Path
-from typing import TypedDict
+
+from . import data
 
 CLI = Path(__file__).parents[1]
 POLICY = Path("/etc/stark")
-PERSIST = Path("/persist")
 PROFILE = Path("/nix/var/nix/profiles/system")
 BOOTED = Path("/run/booted-system")
 ACTIVE = Path("/run/current-system")
@@ -362,57 +360,30 @@ def status() -> None:
         print("Update blocked: commit or stash changes in .tack/")
 
 
-def root_files(exclude: tuple[str, ...]) -> Iterator[str]:
-    mount = subprocess.check_output([ACTIVE / "sw/bin/findmnt", "-nr", "-M", "/", "-o", "FSTYPE"])
-    if mount.strip() != b"tmpfs":
-        sys.exit("Expected a tmpfs root.")
+def root_files() -> Iterator[str]:
+    root_fstype = subprocess.check_output(
+        [ACTIVE / "sw/bin/findmnt", "-nr", "-M", "/", "-o", "FSTYPE"]
+    )
+    if root_fstype.strip() != b"tmpfs":
+        raise ValueError("Expected a tmpfs root.")
     find = [SUDO, ACTIVE / "sw/bin/find", "/", "-xdev"]
-    for path in exclude:
+    for path in ("/home", "/tmp"):
         find.extend(["-path", path, "-prune", "-o"])
     files = subprocess.check_output([*find, "-type", "f", "-printf", r"%D %p\0"])
-    # -xdev skips mounted directories but still reports file mounts like /etc/machine-id.
-    root = f"{Path('/').stat().st_dev} ".encode()
+    root_device_prefix = f"{Path('/').stat().st_dev} ".encode()
     for entry in files.split(b"\0"):
-        if entry.startswith(root):
-            yield os.fsdecode(entry.removeprefix(root))
+        if entry.startswith(root_device_prefix):
+            yield os.fsdecode(entry.removeprefix(root_device_prefix))
 
 
 def display_path(path: str) -> str:
     return path if path.isprintable() else repr(path)
 
 
-class BootPolicy(TypedDict):
-    state: dict[str, list[str]]
-    mounts: dict[str, str]
-    files: list[str]
-    initrd: list[str]
-    sshHostKeys: list[str]
-
-
-class HomePolicy(TypedDict):
-    home: str
-    directories: list[dict[str, str]]
-    files: list[dict[str, str]]
-
-
-def read_policy(name: str):
-    path = POLICY / name
-    if not path.is_file():
-        sys.exit(f"Missing {path}. This command requires profiles.storage.")
-    return json.loads(path.read_text())
-
-
-def boot_policy() -> BootPolicy:
-    boot = read_policy("boot-state.json")
-    if "state" not in boot:
-        sys.exit("Missing account policy in boot-state.json. Use the running system's Stark CLI.")
-    return boot
-
-
 def inspect_root(include_saved: bool) -> None:
-    """List files on the ephemeral root."""
-    state = boot_policy()["state"]
-    paths = set(root_files(("/tmp", "/var/cache", "/var/log")))
+    """List ephemeral root files outside /home and /tmp."""
+    state = data.system_state(POLICY)["state"]
+    paths = set(root_files())
     if not include_saved:
         for path in state["requiredMutable"] + state["optionalMutable"]:
             paths.discard("/" + path)
@@ -420,43 +391,32 @@ def inspect_root(include_saved: bool) -> None:
         print(display_path(path))
 
 
-def home_paths(user: HomePolicy) -> Iterator[tuple[str, Path]]:
-    for entry in user["directories"]:
-        yield "directory", Path(entry["directory"])
-    for entry in user["files"]:
-        yield "file", Path(entry["file"])
-
-
-def system_entries(boot: BootPolicy) -> Iterator[tuple[str, Path]]:
-    directories: dict[str, str] = read_policy("persistence.json")
-    for kind, paths in (("directory", directories), ("file", boot["files"])):
+def persistence_entries(system: data.SystemState) -> Iterator[tuple[str, Path]]:
+    for kind, paths in (("directory", system["directories"]), ("file", system["files"])):
         for path in paths:
-            when = "initrd " if path in boot["initrd"] else ""
+            when = "initrd " if path in system["initrd"] else ""
             yield when + kind, Path(path).relative_to("/")
-    for name in boot["sshHostKeys"]:
+    for name in system["sshHostKeys"]:
         yield "SSH host key", Path(name)
         yield "SSH host key", Path(name + ".pub")
-
-
-def persistence_entries(boot: BootPolicy) -> Iterator[tuple[str, Path]]:
-    yield from system_entries(boot)
-    state = boot["state"]
+    state = system["state"]
     for key in ("requiredMutable", "optionalMutable", "requiredPersistent", "optionalPersistent"):
         for name in state[key]:
             yield key, Path(name)
-    for name in (".required", ".lock", "installation.json"):
+    for name in (".required", ".lock"):
         yield "metadata", Path(name)
-    for user in read_policy("home-state.json")["users"].values():
-        for kind, path in home_paths(user):
-            yield f"home {kind}", Path(user["home"]).relative_to("/") / path
+    user = data.home_state(data.policy_text(POLICY / "home-state.json"))
+    yield "Trash", Path(f".Trash-{user.home.stat().st_uid}")
+    for path, kind in user.durable.items():
+        yield f"home {kind}", user.home.relative_to("/") / path
 
 
 def inspect_persistence() -> None:
-    boot = boot_policy()
-    for path, volume in boot["mounts"].items():
+    system = data.system_state(POLICY)
+    for path, volume in system["mounts"].items():
         print(f"{volume}\t{path}")
-    for kind, path in persistence_entries(boot):
-        base = PERSIST if kind in ("metadata", "SSH host key") else Path("/")
+    for kind, path in persistence_entries(system):
+        base = data.PERSIST if kind in ("metadata", "SSH host key", "Trash") else Path("/")
         print(f"{kind}\t{base / path}")
 
 
@@ -482,68 +442,26 @@ def unclaimed_paths(root: Path, claimed: set[Path]) -> Iterator[Path]:
 
 
 def inspect_stale() -> None:
-    boot = boot_policy()
+    system = data.system_state(POLICY)
     if os.geteuid() != 0:
         os.execv(SUDO, [SUDO, sys.executable, "-I", CLI, "inspect", "stale"])
-    claimed = {path for _, path in persistence_entries(boot)}
+    claimed = {path for _, path in persistence_entries(system)}
     mounts = subprocess.check_output(
-        [ACTIVE / "sw/bin/findmnt", "-nrR", "-M", PERSIST, "-o", "FSTYPE,FSROOT"]
+        [ACTIVE / "sw/bin/findmnt", "-nrR", "-M", data.PERSIST, "-o", "FSTYPE,FSROOT"]
     )
-    if mounts.splitlines() != [b"btrfs /@persist"]:
-        sys.exit("Expected @persist at /persist with no nested mounts.")
-    paths = list(unclaimed_paths(PERSIST, claimed))
+    volume = system["mounts"]["/persist"]
+    if mounts.splitlines() != [f"btrfs /{volume}".encode()]:
+        raise ValueError(f"Expected {volume} at /persist with no nested mounts.")
+    paths = list(unclaimed_paths(data.PERSIST, claimed))
     for path in paths:
         print(display_path(str(path)))
     print(f"Unclaimed paths: {len(paths)}")
 
 
-def home_label(fd: int, path: Path, mode: int, generated: set[Path], label: str) -> str:
-    if not stat.S_ISLNK(mode):
-        return label
-    if path in generated and os.readlink(path.name, dir_fd=fd).startswith("/nix/store/"):
-        return "generated"
-    return "link"
-
-
-def inspect_home() -> None:
-    users: dict[str, HomePolicy] = read_policy("home-state.json")["users"]
-    home = Path.home()
-    user = next((u for u in users.values() if Path(u["home"]) == home), None)
-    if not user:
-        sys.exit(f"No home policy for {home}.")
-    preview: dict[str, list[str]] = read_policy("home-preview.json")
-    generated = set(map(Path, preview["generated"]))
-    roots = set(map(Path, preview["roots"]))
-    durable = {path for _, path in home_paths(user)}
-    branches = roots.copy()
-    branches |= {p for path in generated | durable | branches for p in path.parents}
-
-    labels = dict.fromkeys(durable, "durable") | dict.fromkeys(roots, "disposable")
-    labels[Path(".cache")] = "cache"
-
-    def visit(parent: int | None, path: Path, label: str) -> None:
-        # Open one component at a time so a replaced directory can't redirect the scan.
-        fd = os.open(
-            path if parent is None else path.name, os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent
-        )
-        try:
-            for name in sorted(os.listdir(fd)):
-                child = path / name
-                relative = child.relative_to(home)
-                try:
-                    mode = os.stat(name, dir_fd=fd, follow_symlinks=False).st_mode
-                    kind = home_label(fd, relative, mode, generated, labels.get(relative, label))
-                    descend = relative in branches and stat.S_ISDIR(mode) and kind != "cache"
-                    if not descend or relative in durable:
-                        print(f"{kind}\t{display_path(str(relative))}")
-                    if descend:
-                        visit(fd, child, kind)
-                except OSError:
-                    print(f"unreadable\t{display_path(str(relative))}")
-        finally:
-            os.close(fd)
-
-    visit(None, home, "personal")
+def inspect_home(outcome: str | None = None) -> None:
+    for entry in data.inventory(POLICY):
+        if outcome is None or entry.outcome == outcome:
+            print(f"{entry.label}\t{display_path(str(entry.relative))}")
 
 
 def command_parser() -> argparse.ArgumentParser:
@@ -568,8 +486,10 @@ def command_parser() -> argparse.ArgumentParser:
     ).set_defaults(run=status)
 
     inspect = commands.add_parser("inspect", help="Inspect storage")
-    views = inspect.add_subparsers(required=True)
-    views.add_parser("home", help="Preview home reset impact").set_defaults(run=inspect_home)
+    inspect.set_defaults(run=inspect_home)
+    views = inspect.add_subparsers()
+    home = views.add_parser("home", help="Show what survives reboot")
+    home.add_argument("--filter", dest="outcome", choices=["clears", "persistent"])
     views.add_parser("stale", help="Report unclaimed paths under /persist").set_defaults(
         run=inspect_stale
     )
@@ -592,6 +512,7 @@ def command_parser() -> argparse.ArgumentParser:
     clean = commands.add_parser("prune", help="Remove old, unprotected system generations")
     clean.add_argument("keep", nargs="?", type=int, metavar="N", default=MIN_GENERATIONS)
     clean.set_defaults(run=prune)
+
     return parser
 
 

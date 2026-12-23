@@ -1,5 +1,6 @@
 complete -c stark -f
 complete -c stark -s h -l help -d 'Show help'
+
 complete -c stark -n __fish_use_subcommand -a update -d 'Update Tack pins and check without activating'
 complete -c stark -n '__fish_seen_subcommand_from update' -a '(stark list pins 2>/dev/null)'
 complete -c stark -n '__fish_seen_subcommand_from update' -l exclude -r -a '(stark list pins 2>/dev/null)' -d 'Skip a pin or group'
@@ -19,6 +20,9 @@ complete -c stark -n "$view" -a home -d 'Preview home reset impact'
 complete -c stark -n "$view" -a persist -d 'Show mounts, persistent paths and SSH host keys'
 complete -c stark -n "$view" -a stale -d 'Report unclaimed paths under /persist'
 complete -c stark -n '__fish_seen_subcommand_from inspect; and __fish_seen_subcommand_from root' -l include-saved -d 'Include saved mutable files'
+
+complete -c stark -n '__fish_seen_subcommand_from inspect; and __fish_seen_subcommand_from home' -l filter -r -a 'clears persistent'
+
 set -l target '__fish_seen_subcommand_from list; and test (count (commandline -opc)) -eq 2'
 complete -c stark -n "$target" -a pins -d 'List Tack pins and groups'
 
@@ -28,5 +32,4 @@ function __stark_generations
         contains -- "$number" $args; or printf '%s\t%s\n' "$number" "$details"
     end
 end
-
 complete -c stark -n '__fish_seen_subcommand_from diff; and test (count (commandline -opc)) -lt 4' -a '(__stark_generations)'
