@@ -196,12 +196,18 @@ pkgs.testers.runNixOSTest {
         with open(target, "rb") as disk:
             return disk.read(4 * 1024**2), subprocess.check_output(["sha256sum", keep])
 
+    def unlock(p):
+        p.expect_exact("Set LUKS disk passphrase")
+        for _ in range(2):
+            p.expect("[Pp]assword: ")
+            p.sendline("fixture")
+
     def refused(p, reply, message):
         before = snapshot()
         p.sendline(reply)
+        if reply == "ERASE":
+            unlock(p)
         p.expect(message)
-        if message != "Installation cancelled":
-            p.sendline("")
         p.expect(pexpect.EOF)
         p.close()
         assert p.exitstatus == 1
@@ -211,6 +217,10 @@ pkgs.testers.runNixOSTest {
     live_used = shutil.disk_usage("/nix/store").used
     before = snapshot()
     refused(start(new=True), "", "Installation cancelled")
+    [script] = Path("/nix/store").glob("*-stark-disko")
+    result = subprocess.run(["env", "STARK_DISK=0:0:0", script, "--yes-wipe-all-disks"],
+                            input=b"", capture_output=True)
+    assert result.returncode != 0 and b"Unexpected drive ancestry" in result.stderr, result
     assert snapshot() == before
     p = start()
     subprocess.run(["vgcreate", "pool", keep], check=True)
@@ -243,11 +253,10 @@ pkgs.testers.runNixOSTest {
     subprocess.run(["git", "add", "-N", policy], check=True)
     p = start()
     p.sendline("ERASE")
-    for _ in range(2):
-        p.expect("Enter password for .*?: ")
-        p.sendline("fixture")
+    unlock(p)
 
     p.expect("Build and install on the SSD")
+    assert "fixture" not in p.before
     p.expect("Installation complete")
     p.expect(pexpect.EOF)
     p.close()

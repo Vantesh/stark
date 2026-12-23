@@ -7,7 +7,6 @@ import os
 import platform
 import re
 import shlex
-import shutil
 import subprocess
 import sys
 import tarfile
@@ -65,7 +64,7 @@ def check_install_prerequisites():
         raise ValueError("Boot the NixOS live system in UEFI mode.")
 
 
-def check_fresh_names():
+def check_storage_name_conflicts():
     if os.path.lexists("/dev/mapper/cryptroot"):
         raise ValueError("/dev/mapper/cryptroot is already open. Close it before installing.")
     # Inactive volume groups need not have a directory in /dev.
@@ -285,9 +284,8 @@ def confirm_target(
     build_link: Path,
 ):
     esp, swap, minimum = validate_plan(disk, plan)
-    labels = plan["labels"].values()
-    check_fresh_names()
-    recheck_target(disk, identity, minimum, labels)
+    check_storage_name_conflicts()
+    recheck_target(disk, identity, minimum, plan["labels"].values())
     ui.heading("Prepare Disko tools")
     prepare_tools(plan, source, nix_config, build_link)
     hashed = prompt_password(plan["user"])
@@ -305,11 +303,12 @@ def confirm_target(
     print("This will erase the entire disk.")
     if input(f"Type ERASE to erase {disk}: ") != "ERASE":
         raise ValueError("Installation cancelled.")
-    ui.note("Recheck drive identity, signatures and conflicting labels")
-    check_install_prerequisites()
-    check_fresh_names()
-    recheck_target(disk, identity, minimum, labels)
     return hashed
+
+
+def archive_source(checkout: Path | str) -> Path:
+    archive = seed.output(*NIX, "flake", "archive", "--json", checkout)
+    return Path(json.loads(archive)["path"])
 
 
 @contextmanager
@@ -347,14 +346,14 @@ def checkout_archive(host_dir: Path):
                 f"{host_dir} has untracked files. Add the intended files to Git first."
             )
         if added_host:
-            source = Path(json.loads(seed.output(*NIX, "flake", "archive", "--json", "."))["path"])
-            require_host(source / host_dir, "in the live archive")
-            run("git", "-C", checkout, f"--work-tree={source}", "add", "-f", "--", host_dir)
+            live_source = archive_source(".")
+            require_host(live_source / host_dir, "in the live archive")
+            run("git", "-C", checkout, f"--work-tree={live_source}", "add", "-f", "--", host_dir)
             run("git", "-C", checkout, "restore", "--worktree", "--", host_dir)
         elif seed.output("git", "diff", "--name-only", "refs/heads/main", "--", host_dir):
             raise ValueError(f"{host_dir} differs from local main. Commit the host on main first.")
         require_host(checkout / host_dir, "on main")
-        source = Path(json.loads(seed.output(*NIX, "flake", "archive", "--json", checkout))["path"])
+        source = archive_source(checkout)
         require_host(source / host_dir, "in the main archive")
         policy = host_dir / "persist.json"
         if os.path.lexists(policy) and not (source / policy).is_file():
@@ -402,20 +401,24 @@ def evaluate(source: Path, host: str, disk: Path) -> Plan:
     return json.loads(seed.output(*NIX, "eval", "--json", profile, "--apply", apply))
 
 
-def prompt_password(account: str) -> str:
-    print(f"Set password ({account})", flush=True)
+def confirmed_secret(title: str, limit: int) -> str:
+    print(title, flush=True)
     with warnings.catch_warnings():
         warnings.simplefilter("error", getpass.GetPassWarning)
         while True:
             password = getpass.getpass("Password: ")
             if not password or any(c in password for c in "\0\n\r"):
                 print("Enter a non-empty, single-line password.")
-            elif len(password.encode()) > 511:
-                print("The maximum password length is 511 bytes.")
+            elif len(password.encode()) > limit:
+                print(f"The maximum password length is {limit} bytes.")
             elif password != getpass.getpass("Confirm password: "):
                 print("Passwords differ. Try again.")
             else:
-                break
+                return password
+
+
+def prompt_password(account: str) -> str:
+    password = confirmed_secret(f"Set password ({account})", 511)
     hashed = subprocess.check_output(
         ["mkpasswd", "--method=yescrypt", "--stdin"], input=password + "\n", text=True
     ).strip()
@@ -484,10 +487,28 @@ def verify_mounts(target: Path, identity: Disk, labels: dict[str, str], mounts: 
 
 def prepare_storage(identity: Disk, plan: Plan):
     ui.heading("Encrypt and mount")
-    print("  LUKS disk passphrase - enter twice. Keep it for unlocking this drive.")
+    passphrase = confirmed_secret("Set LUKS disk passphrase", 512)
+    # Disko passes this value through Bash's echo -n.
+    if re.fullmatch("-[neE]+", passphrase):
+        raise ValueError("Disko cannot use this passphrase. Choose a different one.")
+    ui.note("Recheck drive identity, signatures and conflicting labels")
+    check_install_prerequisites()
+    check_storage_name_conflicts()
+    recheck_target(
+        Path(plan["target"]), identity, plan["sizesGiB"]["minimum"], plan["labels"].values()
+    )
     run("sudo", "mkdir", "-m", "0700", TARGET)
     try:
-        run("sudo", plan["script"], "--yes-wipe-all-disks")
+        # Supply Disko's two reads without pausing between the ancestry check and luksFormat.
+        run(
+            "sudo",
+            "-n",
+            "env",
+            f"STARK_DISK={identity['maj:min']}:{identity['disk-seq']}",
+            plan["script"],
+            "--yes-wipe-all-disks",
+            stdin=(passphrase + "\n") * 2,
+        )
         ui.note("Verify mounts, encrypted pool and active swap")
         verify_mounts(TARGET, identity, plan["labels"], plan["manifest"]["mounts"])
         ui.note("Storage ready, swap active")
@@ -603,8 +624,6 @@ def main():
         return
     ui.heading("Prerequisites")
     check_install_prerequisites()
-    if not shutil.which("mkpasswd"):
-        raise ValueError("Missing mkpasswd. Run nix-shell -p mkpasswd first.")
     diff = ["git", "diff", "--quiet", "refs/heads/main", "--", "installer"]
     if subprocess.run(diff, stderr=subprocess.PIPE, check=False).returncode:
         raise ValueError(

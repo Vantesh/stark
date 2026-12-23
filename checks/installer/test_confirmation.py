@@ -108,7 +108,8 @@ def confirm(installer, tmp_path, monkeypatch, probe_output):
 
     installer.run = run
     installer.prompt_password = Mock(return_value="$y$j9T$salt$hash")
-    installer.check_fresh_names = lambda: None
+    installer.confirmed_secret = Mock(return_value="disk fixture")
+    installer.check_storage_name_conflicts = lambda: None
     installer.check_install_prerequisites = lambda: None
     monkeypatch.setattr("builtins.input", lambda _: pytest.fail("Asked to erase an unsafe drive"))
 
@@ -183,11 +184,19 @@ def test_lowercase_erase_cancels_at_minimum_size(installer, confirm, tmp_path, m
 def test_target_rechecked_after_confirmation(
     installer, confirm, monkeypatch, probe_output, change, usage, report, message
 ):
-    def approve(_):
+    def unlock(*args):
         installer.block_devices.return_value[0].update(change)
         probe_output.side_effect = [usage, SIGNATURES, report]
-        return "ERASE"
+        return "disk fixture"
 
-    monkeypatch.setattr("builtins.input", approve)
+    monkeypatch.setattr("builtins.input", lambda _: "ERASE")
+    installer.confirmed_secret.side_effect = unlock
     with pytest.raises(ValueError, match=message):
+        confirm()
+
+
+def test_rejects_passphrase_interpreted_as_echo_options(installer, confirm, monkeypatch):
+    monkeypatch.setattr("builtins.input", lambda _: "ERASE")
+    installer.confirmed_secret.return_value = "-neE"
+    with pytest.raises(ValueError, match="cannot use this passphrase"):
         confirm()

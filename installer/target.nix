@@ -3,6 +3,23 @@ let
   inherit (host) lib;
   swapGiB =
     if host.config.systemd.sleep.settings.Sleep.AllowHibernation then ramGiB else lib.min 8 ramGiB;
+  # Disko reopens devices by partition label, mapper name and LV name.
+  checkDevice = path: types: label: ''
+    chain=$(lsblk -Jsl -o TYPE,MAJ:MIN,DISK-SEQ,PARTLABEL ${lib.escapeShellArg path})
+    ${lib.getExe host.pkgs.jq} -e --arg expected "$STARK_DISK" '
+      .blockdevices |
+      (map(.type) | join(" ")) == "${types}" and
+      (.[-1] | "\(.["maj:min"]):\(.["disk-seq"])") == $expected
+      ${lib.optionalString (label != null) "and .[-2].partlabel == ${builtins.toJSON label}"}
+    ' <<< "$chain" >/dev/null || {
+      echo ${lib.escapeShellArg "Unexpected drive ancestry for ${path}"} >&2
+      exit 1
+    }
+  '';
+  checkDisk = checkDevice disk "disk" null;
+  checkPartition = p: checkDevice p.device "part disk" p.label;
+  checkMapper = checkDevice "/dev/mapper/cryptroot" "crypt part disk" partitions.luks.label;
+  checkLV = name: checkDevice "/dev/pool/${name}" "lvm crypt part disk" partitions.luks.label;
   installation = host.extendModules {
     specialArgs.install = true;
     modules = [
@@ -12,16 +29,30 @@ let
           devices = {
             disk.main = {
               device = lib.mkForce disk;
-              # Disko creates nested devices in subshells. Only LUKS needs stdout for prompts.
-              preCreateHook = "exec 9>&1 >/dev/null";
+              preCreateHook = checkDisk + "exec >/dev/null";
+              content.partitions.ESP.content.preCreateHook = checkPartition ESP;
               content.partitions.luks.content = {
-                preCreateHook = "exec >&9";
-                content.preCreateHook = "exec >/dev/null";
+                preCreateHook = checkPartition partitions.luks + ''
+                  test ! -e /dev/mapper/cryptroot
+                  exec <&8 8<&-
+                '';
+                content.preCreateHook = checkMapper;
               };
             };
             lvm_vg.pool = {
-              preCreateHook = "exec >/dev/null";
-              lvs.swap.size = "${toString swapGiB}G";
+              preCreateHook = checkMapper + ''
+                groups=$(vgs --noheadings -o vg_name)
+                if grep -Eq '^[[:space:]]*pool[[:space:]]*$' <<< "$groups"; then
+                  echo "Volume group pool already exists" >&2
+                  exit 1
+                fi
+                exec >/dev/null
+              '';
+              lvs = {
+                swap.size = "${toString swapGiB}G";
+                swap.content.preCreateHook = checkLV "swap";
+                root.content.preCreateHook = checkLV "root";
+              };
             };
           };
         };
@@ -33,8 +64,17 @@ let
   inherit (installation) config;
   inherit (config.stark) user;
   inherit (config.system.build) toplevel destroyFormatMount;
+  # Disko wipes before preCreateHook. Reserve stdin for the LUKS hook alone.
+  guarded = host.pkgs.writeShellScript "stark-disko" ''
+    set -eu
+    unset IN_DISKO_TEST
+    ${checkDisk}
+    exec ${lib.getExe destroyFormatMount} "$@" 8<&0 </dev/null
+  '';
   inherit (config.disko) devices;
-  partitions = devices.disk.main.content.partitions;
+  inherit (main.content) partitions;
+  inherit (devices.disk) main;
+  inherit (partitions) ESP;
   luks = partitions.luks.content;
   sizeGiB =
     size:
@@ -46,8 +86,21 @@ let
     else
       builtins.fromJSON (builtins.head match);
   # The installer's label conflict check must cover the devices Disko will format.
-  usesLabel = p: p.device == "/dev/disk/by-partlabel/${p.label}" && p.content.device == p.device;
-  inherit (devices.lvm_vg.pool) lvs;
+  validPartition =
+    name: p:
+    p.name == name
+    && builtins.stringLength p.label <= 36
+    && builtins.match "[a-zA-Z0-9-]+" p.label != null
+    && p.device == "/dev/disk/by-partlabel/${p.label}"
+    && p.content.device == p.device;
+  inherit (devices.lvm_vg) pool;
+  inherit (pool) lvs;
+  validLV =
+    name: lv:
+    lv.name == name
+    && lv.content.device == "/dev/pool/${name}"
+    && lv.extraArgs == [ ]
+    && lv.content.extraArgs == [ ];
   root = lvs.root.content;
   volumes = root.subvolumes;
   # Compare the merged installation options with the layout before host overrides.
@@ -65,25 +118,73 @@ in
 assert
   host.options ? disko && host.config.preservation.enable
   || throw "The Stark installer requires profiles.storage in the host imports.";
-# Disko erases every disk in its input.
-assert builtins.attrNames devices.disk == [ "main" ] || throw "Expected only disk.main";
-assert devices.disk.main.content.device == disk && config.disko.rootMountPoint == rootMountPoint;
-assert usesLabel partitions.ESP && usesLabel partitions.luks;
+# Disko creates every configured device, including groups unrelated to disk.main.
 assert
-  luks.name == "cryptroot"
+  builtins.attrNames devices.disk == [ "main" ]
+  && builtins.attrNames devices.lvm_vg == [ "pool" ]
+  && builtins.attrNames devices.nodev == [ "/" ]
+  && devices.mdadm == { }
+  && devices.zpool == { }
+  && devices.bcachefs_filesystems == { }
+  || throw "Expected only disk.main, lvm_vg.pool and the tmpfs root.";
+assert
+  main.destroy
+  && main.device == disk
+  && main.content.type == "gpt"
+  && main.content.device == disk
+  && config.disko.rootMountPoint == rootMountPoint
+  || throw "Disko must partition only the confirmed drive.";
+assert
+  builtins.attrNames partitions == [
+    "ESP"
+    "luks"
+  ]
+  && lib.all lib.id (lib.mapAttrsToList validPartition partitions)
+  && ESP.label != partitions.luks.label
+  && ESP.end == "+${ESP.size}"
+  && partitions.luks.end == "-0"
+  && ESP.content.type == "filesystem"
+  && ESP.content.format == "vfat"
+  && ESP.content.mountpoint == "/boot"
+  && ESP.content.mountOptions == layout.disk.main.content.partitions.ESP.content.mountOptions
+  && ESP.content.extraArgs == [ ]
+  || throw "Expected only the Stark ESP and encrypted partition.";
+assert
+  luks.type == "luks"
+  && luks.name == "cryptroot"
+  &&
+    luks.extraFormatArgs == [
+      "--type"
+      "luks2"
+    ]
+  && luks.extraOpenArgs == [ ]
+  && luks.content.type == "lvm_pv"
   && luks.content.device == "/dev/mapper/cryptroot"
   && luks.content.vg == "pool"
+  && pool.name == "pool"
   &&
-    lib.mapAttrs (_: lv: lv.content.device) lvs == {
-      root = "/dev/pool/root";
-      swap = "/dev/pool/swap";
-    }
+    builtins.attrNames lvs == [
+      "root"
+      "swap"
+    ]
+  && root.type == "btrfs"
+  && lvs.root.size == layout.lvm_vg.pool.lvs.root.size
+  && lvs.swap.content.type == "swap"
+  && lib.all lib.id (lib.mapAttrsToList validLV lvs)
   || throw "Disko must format only the confirmed drive's encrypted pool.";
 assert
-  luks.askPassword && !(luks.settings ? keyFile) && luks.additionalKeyFiles == [ ]
+  luks.askPassword
+  && !(luks.settings ? keyFile)
+  && !(luks.settings ? keyFileSize)
+  && !(luks.settings ? keyFileOffset)
+  && luks.additionalKeyFiles == [ ]
   || throw "The Stark installer requires an interactive LUKS passphrase without key files.";
 assert !config.boot.lanzaboote.enable;
-assert devices.nodev."/".fsType == "tmpfs" && devices.nodev."/".mountpoint == "/";
+assert
+  devices.nodev."/".fsType == "tmpfs"
+  && devices.nodev."/".device == "tmpfs"
+  && devices.nodev."/".mountpoint == "/"
+  && devices.nodev."/".mountOptions == layout.nodev."/".mountOptions;
 assert
   root.mountpoint == null
   && root.swap == { }
@@ -99,13 +200,13 @@ assert
   }/" config.home-manager.users.${user}.lib.stark.checkout;
   substituters = config.nix.settings.extra-substituters or [ ];
   keys = config.nix.settings.extra-trusted-public-keys or [ ];
-  target = devices.disk.main.device;
+  target = main.device;
   system = toplevel.outPath;
   derivation = toplevel.drvPath;
-  script = lib.getExe destroyFormatMount;
-  prepare = "${destroyFormatMount.drvPath}^out";
+  script = toString guarded;
+  prepare = "${guarded.drvPath}^out";
   sizesGiB = rec {
-    esp = sizeGiB partitions.ESP.size;
+    esp = sizeGiB ESP.size;
     swap = sizeGiB lvs.swap.size;
     minimum = esp + swap + 47; # Btrfs and disk overhead.
   };

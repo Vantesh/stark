@@ -111,14 +111,14 @@ def test_lvm_discovery_requires_a_successful_report_without_pool(
 ):
     monkeypatch.setattr(installer.os.path, "lexists", lambda _: False)
     probe_output.return_value = '{"report": [{"vg": [{"vg_name": "other-pool"}]}]}'
-    installer.check_fresh_names()
+    installer.check_storage_name_conflicts()
 
     probe_output.return_value = '{"report": [{"vg": [{"vg_name": "other"}, {"vg_name": "pool"}]}]}'
     with pytest.raises(ValueError, match="volume group pool"):
-        installer.check_fresh_names()
+        installer.check_storage_name_conflicts()
     probe_output.side_effect = subprocess.CalledProcessError(5, "vgs")
     with pytest.raises(subprocess.CalledProcessError):
-        installer.check_fresh_names()
+        installer.check_storage_name_conflicts()
 
 
 @pytest.mark.parametrize(
@@ -134,4 +134,4 @@ def test_invalid_lvm_report_blocks_install(installer, monkeypatch, probe_output,
     monkeypatch.setattr(installer.os.path, "lexists", lambda _: False)
     probe_output.return_value = report
     with pytest.raises(ValueError, match="LVM report"):
-        installer.check_fresh_names()
+        installer.check_storage_name_conflicts()
