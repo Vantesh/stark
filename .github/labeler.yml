@@ -12,7 +12,7 @@ storage:
           - checks/{home,storage}/**
 desktop:
   - changed-files:
-      - any-glob-to-any-file: [profiles/desktop.nix, modules/desktop/**, 'checks/apps/{desktop,noctalia,themes}.nix']
+      - any-glob-to-any-file: [profiles/desktop.nix, modules/desktop/**, assets/**, 'checks/apps/{desktop,noctalia,themes}.nix']
 apps:
   - changed-files:
       - any-glob-to-any-file:

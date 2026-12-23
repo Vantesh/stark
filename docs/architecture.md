@@ -20,8 +20,13 @@
 | Encrypted secrets and public recipients | [secrets/](../secrets/) |
 | Applications and OpenCode | [modules/apps/](../modules/apps/) · [modules/agents/](../modules/agents/) |
 | Desktop session, audio and fonts | [modules/desktop/](../modules/desktop/) |
+| Release assets | [Pinned wallpapers](../assets/default.nix) · [Wallpapers and checksums](https://github.com/vantesh/stark/releases/tag/assets-v1) |
 | Boot, storage and shared services | [modules/system/](../modules/system/) |
 | Host generation and installation | [installer/](../installer/) |
 | `stark` commands and completions | [modules/apps/stark/](../modules/apps/stark/) |
 | Host discovery, exports and dependencies | [flake/](../flake/) · [Tack pins](../.tack/pins.toml) |
 | Development | [Tests](../checks/README.md) · [Contributing](../.github/CONTRIBUTING.md) |
+
+Nix downloads and verifies the wallpaper collection at build time. Noctalia
+reads it from the Nix store offline. Publish new wallpapers under a new tag
+rather than replacing files.

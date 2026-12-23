@@ -5,6 +5,7 @@
       config,
       osConfig,
       lib,
+      pkgs,
       ...
     }:
     let
@@ -80,7 +81,7 @@
 
         wallpaper = {
           transition = [ "wipe" ];
-          directory = "${config.xdg.userDirs.pictures}/Wallpapers";
+          directory = toString (pkgs.callPackage ../../../assets { }).wallpapers;
           fill_mode = "fit";
           automation = {
             enabled = true;
