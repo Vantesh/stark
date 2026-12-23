@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 350 350">
+  <title>Workbench</title>
+  <defs>
+    <linearGradient id="shell" x2=".75" y2="1">
+      <stop stop-color="{{ colors.primary_fixed.default.hex }}"/>
+      <stop offset=".65" stop-color="{{ colors.primary_fixed_dim.default.hex }}"/>
+      <stop offset="1" stop-color="{{ colors.primary.default.hex }}"/>
+    </linearGradient>
+    <linearGradient id="metal">
+      <stop stop-color="{{ colors.on_tertiary_fixed_variant.default.hex }}"/>
+      <stop offset=".35" stop-color="{{ colors.tertiary_fixed_dim.default.hex }}"/>
+      <stop offset=".47" stop-color="{{ colors.tertiary_fixed.default.hex }}"/>
+      <stop offset=".85" stop-color="{{ colors.on_tertiary_fixed_variant.default.hex }}"/>
+      <stop offset="1" stop-color="{{ colors.tertiary_fixed_dim.default.hex }}"/>
+    </linearGradient>
+    <radialGradient id="glass" cx=".38" cy=".3" r=".8">
+      <stop stop-color="{{ colors.on_primary_fixed_variant.default.hex }}"/>
+      <stop offset="1" stop-color="{{ colors.on_primary_fixed.default.hex }}"/>
+    </radialGradient>
+    <g id="screw" stroke-width="1.3">
+      <circle r="5" fill="url(#metal)"/>
+      <path d="M-2-2 2 2M-2 2 2-2"/>
+    </g>
+    <g id="knob">
+      <rect x="-11" y="-10" width="15" height="20" rx="8" fill="url(#metal)"/>
+      <ellipse cx="4" rx="7" ry="9" fill="{{ colors.tertiary_fixed_dim.default.hex }}"/>
+      <path d="M4 0 7-6"/>
+    </g>
+    <path id="pixels" fill-rule="evenodd" d="M99 139h5v-3h13v3h6v4h4v7h3v21h-4v7h-4v5h-6v3h-15v-3h-6v-5h-5v-27h4v-7h5z
+      M110 146v5h-3v24h4v3h9v-4h4v-25h-4v-4h-5v9h5v-8z
+      M160 175v-7h5v-4h5v-4h7v-4h15v3h7v4h4v4h4v9h-5v-4h-5v-3h-7v-3h-10v3h-8v3h-7v3z
+      M136 205h23v-4h5v-6h6v7h-4v4h-5v4h-25z"/>
+    <filter id="glow" x="-40%" y="-60%" width="180%" height="220%">
+      <feGaussianBlur stdDeviation="4"/>
+    </filter>
+  </defs>
+  <rect width="350" height="350" fill="{{ colors.secondary_container.default.hex }}"/>
+  <g stroke="{{ colors.on_primary_fixed.default.hex }}" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round">
+    <!-- Shoulders and telescoping collar -->
+    <path fill="url(#metal)" d="M76 357 89 315Q113 277 145 315H200Q246 281 251 357Z"/>
+    <path fill="url(#shell)" d="M95 355Q108 285 154 292H187Q230 295 232 355Z"/>
+    <path fill="url(#metal)" d="M79 330Q87 287 124 299Q105 315 101 338Q87 339 79 330ZM200 327Q210 277 245 307Q252 315 254 329Q237 329 219 342Q203 342 200 327Z"/>
+    <use href="#screw" x="92" y="325"/>
+    <use href="#screw" x="212" y="328"/>
+    <path fill="url(#metal)" d="M124 302 129 290Q156 275 199 286L203 300Q172 322 124 302Z"/>
+    <ellipse cx="164" cy="288" rx="34" ry="8" fill="url(#metal)"/>
+    <path fill="url(#metal)" d="M143 254V274L146 278V291Q166 297 186 290V277L190 272V254Z"/>
+    <path d="M146 278Q165 284 186 277" fill="none"/>
+    <!-- CRT housing -->
+    <path fill="url(#shell)" d="M235 83Q312 115 309 149L298 219Q293 241 252 255L227 242Z"/>
+    <path fill="{{ colors.on_primary_fixed.default.hex }}" opacity=".4" d="M235 83Q312 115 309 149L298 219Q293 241 252 255L227 242Z"/>
+    <path stroke-width="4" d="M291 160l9 4m-11 6 9 4m-11 6 9 4m-11 6 9 4"/>
+    <path fill="url(#shell)" d="M43 233Q36 198 58 107Q64 80 80 76Q181 46 263 74Q289 80 283 137Q279 247 252 265Q228 278 116 262Q48 252 43 233Z"/>
+    <path opacity=".25" fill="{{ colors.on_primary_fixed.default.hex }}" d="M247 87Q290 86 282 144Q275 252 252 264Q220 276 122 261L214 256Z"/>
+    <path fill="none" stroke="{{ colors.primary_fixed.default.hex }}" stroke-width="5" d="M59 235Q51 185 75 99Q80 76 103 76Q157 71 230 88Q246 91 243 113L220 241Q217 260 197 258L81 246"/>
+    <path fill="url(#glass)" stroke-width="6" d="M68 210Q62 179 81 119Q87 97 109 96Q161 90 210 106Q228 110 223 135L207 217Q203 239 184 237Q122 236 81 224Q70 221 68 210Z"/>
+    <path fill="#fff" opacity=".42" stroke="none" d="M87 133Q94 103 116 104L106 119Q96 120 87 133ZM116 115 122 104 134 104 126 113Z"/>
+    <g transform="rotate(5 151 169)" stroke="none" fill="{{ colors.primary_fixed.default.hex }}">
+      <use href="#pixels" filter="url(#glow)"/>
+      <use href="#pixels"/>
+    </g>
+    <use href="#screw" x="78" y="90"/>
+    <use href="#screw" x="233" y="100"/>
+    <use href="#screw" x="54" y="230"/>
+    <use href="#screw" x="210" y="246"/>
+    <use href="#knob" x="264" y="137"/>
+    <use href="#knob" x="260" y="167"/>
+    <ellipse cx="250" cy="211" rx="14" ry="16" fill="url(#metal)"/>
+    <ellipse cx="253" cy="211" rx="11" ry="13" fill="{{ colors.error.default.hex }}"/>
+    <path d="M254 203 253 210M249 206a6 7 0 1 0 9 1" fill="none" stroke="{{ colors.on_error.default.hex }}"/>
+    <!-- Sprout antenna -->
+    <ellipse cx="248" cy="76" rx="11" ry="4" fill="url(#metal)"/>
+    <path d="M248 76Q253 48 268 44M251 63 246 50" fill="none" stroke-width="3"/>
+    <path fill="{{ colors.tertiary_fixed_dim.default.hex }}" stroke-width="1.6" d="M256 53Q260 22 293 30Q282 52 256 53ZM251 58Q251 33 230 40Q238 55 251 58Z"/>
+    <path d="M261 49 278 37M247 53 241 46" stroke-width="1" opacity=".6"/>
+  </g>
+</svg>

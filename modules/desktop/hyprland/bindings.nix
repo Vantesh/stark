@@ -118,10 +118,7 @@
         (media "XF86AudioPlay" "media toggle" "Play media")
         (media "XF86AudioPrev" "media previous" "Previous media track")
         (media "XF86AudioStop" "media stop" "Stop media")
-      ]
-      ++
-        lib.optional (builtins.elem "vantesh/hyprbinds" config.programs.noctalia.settings.plugins.enabled)
-          (shell "SUPER + F2" "panel-toggle vantesh/hyprbinds:cheatsheet" "Open keybinds help");
+      ];
       byKey = builtins.groupBy (
         binding: lib.toUpper (builtins.head binding._args)
       ) config.wayland.windowManager.hyprland.settings.bind;

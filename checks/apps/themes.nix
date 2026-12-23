@@ -28,6 +28,7 @@ in
       interface = home.dconf.settings."org/gnome/desktop/interface";
       desktop = catalog {
         inherit (templates.user) hyprtoolkit zed opencode;
+        avatar = removeAttrs templates.user.avatar [ "post_hook" ];
       };
     in
     assert !(interface ? gtk-theme || interface ? color-scheme);
@@ -51,6 +52,8 @@ in
       ${lib.getExe noctalia} theme ${noctalia}/share/noctalia/assets/noctalia-wallpaper.png \
         --both -o palette.json -c ${desktop}
       grep '^accent = rgba(' config/hypr/hyprtoolkit.conf
+      grep -Eq 'stop-color="#[0-9a-fA-F]{6}"' config/noctalia/avatar.svg
+      ${pkgs.librsvg}/bin/rsvg-convert config/noctalia/avatar.svg -o avatar.png
       ${lib.getExe pkgs.jq} -e 'any(.themes[]; .name == "Noctalia Dark")' config/zed/themes/noctalia.json
       ${lib.getExe pkgs.jq} -e '.defs.primary' config/opencode/themes/matugen.json
       mkdir -p config/gtk-{3,4}.0

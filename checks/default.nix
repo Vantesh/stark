@@ -50,7 +50,10 @@ let
   ];
   enabled = mkTestHost "atlas" [
     desktop
-    { services.cloudflare-warp.enable = true; }
+    ({ profiles, ... }: {
+      imports = [ profiles.personal ];
+      stark.user = "alice";
+    })
   ];
   withoutApp = app: (enabled.extendModules { modules = [ { apps.${app} = false; } ]; }).config;
   inherit (host) config;

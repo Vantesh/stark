@@ -34,6 +34,5 @@
 
   systemd.services.nix-daemon.serviceConfig.CPUWeight = 50;
 
-  services.cloudflare-warp.enable = true;
   programs.nix-ld.enable = true; # Prebuilt Python wheels can require the standard dynamic linker.
 }

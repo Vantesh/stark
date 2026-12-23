@@ -8,7 +8,7 @@
             directory = config.services.cloudflare-warp.rootDir;
           };
     };
-    nixos.desktop =
+    nixos.desktopPolicy =
       { config, ... }:
       lib.mkIf (config.services.cloudflare-warp.enable && config.stark.personal) {
         systemd.services.cloudflare-warp = {
