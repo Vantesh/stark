@@ -51,6 +51,28 @@ file; Keep won’t accept it and it resets on reboot.
 **Don’t clear `/var/cache` wholesale.** It includes `~/.cache`, which may
 hold offline app data that snapshots don’t cover.
 
+## Keep application data
+
+Keep accepts unmanaged paths under `~/.config`, `~/.local/share` and
+`~/.local/state` for the host’s `stark.user`. Each part of the selected path
+may contain only ASCII letters, digits, `.`, `_`, `+` and `-`. Keep rejects
+symlinks in the path or anywhere inside a selected directory. Back up
+unsupported data manually before rebooting.
+
+Keep won’t reuse an existing path under `/persist`.
+If `hosts/<host>/persist.json` is missing, create
+it with `{"directories":{},"files":{}}` and add it to Git first.
+
+1. Close the app. In **Clears on reboot**, select paths with `Space` and
+   press `Enter` to review. Or run `stark keep .local/share/luciole/scripts`
+   to save file manager scripts. Add `--dry-run` to preview.
+2. Confirm the backup and the changes to `persist.json`. Keep the app closed:
+   changes made after the backup won’t be restored.
+3. Review `persist.json`, run `stark boot` and reboot. Commit the file
+   to keep the policy across checkouts.
+4. Before opening the app, press `R` in **Persistence** or run `stark keep --resume`.
+   Confirm the restore. If it stops, [recover from the retained backup](recovery.md#restore-application-data).
+
 ## Declare application state
 
 **Stop the app and back up its data outside the temporary directories

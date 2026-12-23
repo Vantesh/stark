@@ -10,6 +10,7 @@ complete -c stark -n __fish_use_subcommand -a boot -d 'Update the system profile
 complete -c stark -n __fish_use_subcommand -a switch -d 'Activate and update the system profile and boot menu'
 complete -c stark -n __fish_use_subcommand -a check -d 'Check system health and checkout'
 complete -c stark -n __fish_use_subcommand -a inspect -d 'Inspect storage'
+complete -c stark -n __fish_use_subcommand -a keep -d 'Back up and declare home data for the next boot'
 complete -c stark -n __fish_use_subcommand -a list -d 'List system generations or Tack pins'
 complete -c stark -n __fish_use_subcommand -a diff -d 'Compare system generations'
 complete -c stark -n __fish_use_subcommand -a prune -d 'Keep protected generations and the newest N (minimum and default 5)'
@@ -22,6 +23,9 @@ complete -c stark -n "$view" -a stale -d 'Report unclaimed paths under /persist'
 complete -c stark -n '__fish_seen_subcommand_from inspect; and __fish_seen_subcommand_from root' -l include-saved -d 'Include saved mutable files'
 
 complete -c stark -n '__fish_seen_subcommand_from inspect; and __fish_seen_subcommand_from home' -l filter -r -a 'clears persistent'
+complete -c stark -n '__fish_seen_subcommand_from keep' -F -l dry-run -d 'Review without writing'
+complete -c stark -n '__fish_seen_subcommand_from keep' -l archive -d 'Retain the pending backup without restoring'
+complete -c stark -n '__fish_seen_subcommand_from keep' -l resume -d 'Verify mounts and restore after reboot'
 
 set -l target '__fish_seen_subcommand_from list; and test (count (commandline -opc)) -eq 2'
 complete -c stark -n "$target" -a pins -d 'List Tack pins and groups'

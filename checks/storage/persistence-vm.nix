@@ -152,6 +152,7 @@ pkgs.testers.runNixOSTest {
     rebuilt = {
       imports = [
         client
+        (import ../../flake/keep.nix ./keep)
       ];
       users.users.alice.homeMode = "0700";
     };
@@ -163,6 +164,9 @@ pkgs.testers.runNixOSTest {
         inherit pkgs;
         inherit (nodes.client.home-manager.users.alice.lib.stark) checkout;
       };
+      policy =
+        pkgs.writeText "rebuilt-policy.json"
+          nodes.rebuilt.environment.etc."stark/home-state.json".text;
     in
     ''
       import shutil
@@ -291,6 +295,47 @@ pkgs.testers.runNixOSTest {
 
       boot_from(rescue, client, "seed")
       check_accounts(client, "First-fixture42")
+      # A tiny flake supplies the proposed policy; rebuilt mounts it on the next boot.
+      client.succeed("""
+        cd /home/alice
+        runuser -u alice -- sh -ec '
+          mkdir .config/keep-test
+          echo sample > .config/keep-test/value
+          echo file > .config/keep-file
+          chmod 0500 .config/keep-test
+          chmod 0400 .config/keep-file
+          . .config/user-dirs.dirs
+          mkdir -p "$XDG_PROJECTS_DIR/stark/hosts/client"
+          cd "$XDG_PROJECTS_DIR/stark"
+          ${git} init -q
+          cp ${policy} policy.json
+          cp ${./keep/persist.json} expected.json
+          echo "{\\"directories\\":{},\\"files\\":{}}" > hosts/client/persist.json
+          cat > flake.nix <<EOF
+          {
+            outputs = { self }: {
+              nixosConfigurations.client.config.environment.etc."stark/home-state.json".text =
+                assert builtins.fromJSON (builtins.readFile ./hosts/client/persist.json) == builtins.fromJSON (builtins.readFile ./expected.json);
+                builtins.readFile ./policy.json;
+            };
+          }
+      EOF
+          ${git} add .
+          cd /
+          export NH_OS_FLAKE=/wrong
+          export NIX_CONFIG="experimental-features = nix-command flakes"
+          echo y | ${stark}/bin/stark keep .config/keep-test .config/keep-file
+        '
+      """)
+      resume_keep = "echo y | runuser -u alice -- ${stark}/bin/stark keep --resume"
+      client.fail(resume_keep)
+      client.shutdown()
+      client.start()
+      client.wait_for_unit("multi-user.target")
+      client.wait_for_unit("home-manager-alice.service")
+      check_accounts(client, "First-fixture42")
+      client.fail(resume_keep)
+      client.succeed("grep -Fx sample /home/alice/.local/state/stark/keep/pending/.config/keep-test/value")
       personal = "Desktop Documents Downloads Music Pictures Public Templates Videos Projects .ssh .local/share/demo"
       client.succeed(f"""
         cd /home/alice
@@ -420,6 +465,28 @@ pkgs.testers.runNixOSTest {
           for reader in ("journalctl -b -1", f"runuser -u alice -- journalctl --user -b {boot_id}"):
               current.succeed(f"{reader} -o cat --no-pager | grep -Fx stark-journal-{marker}")
           if current is rebuilt:
+              current.succeed("echo conflict > /home/alice/.config/keep-file")
+              current.fail(resume_keep)
+              current.succeed("grep -Fx conflict /home/alice/.config/keep-file && test ! -e /home/alice/.config/keep-test/value")
+              current.succeed("truncate -s 0 /home/alice/.config/keep-file")
+              current.succeed("""
+                runuser -u alice -- sh -ec '
+                  exec 3</persist/home/alice/.config/keep-file
+                  echo y | ${stark}/bin/stark keep --resume 2>&1 | grep -F "Close the app"
+                '
+              """)
+              current.succeed(resume_keep)
+              current.succeed("grep -Fx sample /home/alice/.config/keep-test/value")
+              current.shutdown()
+              current.start()
+              current.wait_for_unit("multi-user.target")
+              current.wait_for_unit("home-manager-alice.service")
+              check_accounts(current, "Second-fixture73")
+              current.succeed("grep -Fx file /home/alice/.config/keep-file")
+              current.succeed("grep -Fx file /home/alice/.local/state/stark/keep/restored-*/.config/keep-file")
+              current.succeed('test "$(stat -c %a /home/alice/.config/keep-file)" = 400')
+              current.succeed('test "$(stat -c %a /home/alice/.config/keep-test)" = 500')
+              current.succeed("grep -Fx sample /home/alice/.config/keep-test/value")
               assert current.succeed("readlink -f /run/booted-system") != original_system
           else:
               assert current.succeed("readlink -f /run/booted-system") == original_system

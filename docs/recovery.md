@@ -30,16 +30,15 @@ With Secure Boot enabled, choose an entry signed with a trusted key.
   the entry ID with `sudo bootctl list`, then run `sudo bootctl set-oneshot ID`
   to select it for the next boot only.
 
-After rebooting, run `stark list` and [check the previous boot’s logs](maintenance.md#read-previous-logs).
-Booting an older generation changes `booted` but leaves the system profile
-(`profile`), checkout and `/persist` in place. Keep the working entry
-until you’ve tested a fix.
+Booting an older generation **doesn’t roll back data**, including database
+upgrades. The checkout and default generation stay unchanged.
+[Check the previous boot’s logs](maintenance.md#read-previous-logs) and
+keep the working entry until you’ve tested a fix.
 
 ## Recover source from a generation
 
-**Recover files before pruning the generation.** Run `stark list` and
-replace `42` below with its number, or use `generation=/run/booted-system`
-for the system you booted. You don’t need a checkout.
+Before pruning, choose a generation from `stark list` (here, `42`), or use
+`generation=/run/booted-system` for the system you booted. No checkout is needed.
 
 ```sh
 generation=/nix/var/nix/profiles/system-42-link
@@ -47,12 +46,9 @@ cat "$generation/stark-source"
 ls -ld "$generation/src"
 ```
 
-`stark-source` identifies the revision or source. `src` points to the
-read-only flake tree Nix evaluated, including edits to tracked files but
-no Git history. For an installation, that’s local `main` plus any new host
-files. If `src` is missing or broken, try another generation or a backup.
-
-Copy the file into a new directory:
+`src` contains the build’s source, including tracked edits but no Git
+history. If the link is broken, try another generation. Recover a copy
+and compare it before replacing anything:
 
 ```sh
 dest=$(mktemp -d "$HOME/Documents/stark-recovered.XXXXXXXX") &&
@@ -60,26 +56,17 @@ dest=$(mktemp -d "$HOME/Documents/stark-recovered.XXXXXXXX") &&
   ls -l "$dest/"
 ```
 
-Compare the copy with your checkout before applying edits. For a broken boot,
-review the host files and `.tack/` pins from the same generation before
-[rebuilding](maintenance.md#rebuild).
-
 ## Restore files from a snapshot
 
 Run `sudo ls -1 /.snapshots/auto` and pick a timestamp before the change.
 For [manual snapshots](storage.md#local-snapshots), look in `/.snapshots/manual`.
 
-| Data | Path inside `/.snapshots/auto` |
-| --- | --- |
-| Personal files | `persist.*/home/<user>/` |
-| Declared app data | `persist.*/home/<user>/` followed by the path relative to `~` |
-| Service data | `persist.*/` followed by the service’s path |
+Each `persist.*` snapshot mirrors `/persist`. Look under `home/<user>/`
+for personal files and declared app data. Temporary files and `~/.cache`
+aren’t included.
 
-Snapshots exclude undeclared files on tmpfs and the XDG cache (normally `~/.cache`).
-
-**Personal files:** Copy into a new directory first. Replace the snapshot
-name and relative path below, then compare the copy with your current file
-before replacing it.
+**Personal files:** Substitute the snapshot name and file path. Compare
+the recovered copy with the current file before replacing it.
 
 ```sh
 snapshot=/.snapshots/auto/persist.20261219T1900
@@ -98,14 +85,20 @@ or database, never all of `/persist`.
 
 ## Restore application data
 
-After [first boot](installation.md#first-boot), stop the app. Check
-`stark inspect persist` for the declaration and `findmnt -T PATH` for
-the live mount. If the destination is on tmpfs, keep the backup elsewhere
-until you [declare the path and reboot](storage.md#declare-application-state).
+Close the app. Use `stark inspect persist` and `findmnt -T PATH` to confirm
+the destination is mounted from the expected persistent storage. If it’s on
+tmpfs, keep the backup elsewhere until you [declare the path and reboot](storage.md#declare-application-state).
 
-Back up any current data before replacing it. Restore the app’s data and
-its secrets together, such as a browser profile and its keyring. Skip
-generated files and links.
+**[Stark Keep](storage.md#keep-application-data):** Run `stark keep --resume`.
+After an interruption, compare contents and permissions with the backup at
+`$XDG_STATE_HOME/stark/keep/pending` (normally `~/.local/state/stark/keep/pending`).
+Resolve conflicts, then retry; matching files are skipped. To keep the backup
+without restoring it or changing the configuration, run `stark keep --archive`.
+Archived, failed and restored copies sit beside `pending`.
+
+**Manual restore:** Back up current data first. Restore related secrets
+with the app data, such as a keyring with a browser profile. Skip generated
+files and links.
 
 ## Restore a file Home Manager replaced
 
@@ -118,8 +111,8 @@ generated files and links.
 
 ## Inspect from a live USB
 
-Boot a minimal NixOS USB. If you need to disable Secure Boot, re-enable it
-before booting the installed system again. **Run the commands in order.
+Boot a minimal NixOS USB. If you temporarily disable Secure Boot, restore
+it before booting the installed system. **Run the commands in order.
 Stop on any error.**
 
 ### Identify the drive
@@ -132,8 +125,8 @@ Match the model, serial number and `crypto_LUKS` partition UUID against
 the [details saved on first boot](installation.md#first-boot). **Stop if the
 match is uncertain, the drive is in use or the system might be hibernated.**
 
-Run `sudo vgs` before opening LUKS. **Stop if it fails or lists `pool`,
-even if inactive.** Stark’s encrypted partition contains a group of that name.
+Run `sudo vgs` before opening LUKS. **Stop if it fails or already lists
+`pool`, even if inactive.** That name must be free for the drive you’re recovering.
 
 ### Open the encrypted partition read-only
 
@@ -169,16 +162,16 @@ Check these paths relative to `/mnt/inspect`. **Don’t remove entries from
 | `@snapshots` | Root-owned, mode `0700` |
 | `@cache` | Root-owned, mode `0755` |
 | `@persist/home/<user>` | Owned by the login user, mode `0700` |
-| `@cache/users/<user>` | Same owner as `@persist/home/<user>`, mode `0700` |
+| `@cache/home/<user>` and its `.cache` directory | If present, owned by the login user, mode `0700` |
 
-For a saved generation, use `readlink` **without `-f`** on
+For offline source recovery, run `readlink` **without `-f`** on
 `@nix/var/nix/profiles/system-N-link`, then on the generation’s `src` link.
-For each absolute `/nix/store/…` target, look under `/mnt/inspect/@nix/store/…`.
-Following the links directly would use the USB system’s store.
+Read `/nix/store/…` targets under `/mnt/inspect/@nix/store/…` to avoid
+following links into the USB system.
 
 **Copy important files to another drive before attempting repairs.**
 Personal files, app state and keys are under `@persist`. Offline app data
-can also be in `@cache/users/<user>`. The temporary home is unavailable offline.
+can also be in `@cache/home/<user>/.cache`. The temporary home is unavailable offline.
 
 ### Close the pool
 

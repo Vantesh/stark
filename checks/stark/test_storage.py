@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 import pytest
 
-from modules.apps.stark import data, stark
+from modules.apps.stark import data, keep, stark
 
 
 @pytest.mark.parametrize("view", ["root", "stale", "persist"])
@@ -172,6 +172,253 @@ def test_nested_mount_is_not_disposable(home):
     assert [(e.relative, e.label) for e in data.inventory(home.parent)] == [
         (Path(".data/app/disk"), "unverified")
     ]
+
+
+@pytest.mark.parametrize("volume,device", [("/@saved", "8:1"), ("/@other", "0:2")])
+def test_backup_rejects_wrong_device_or_volume(home, volume, device):
+    state = home / ".state/stark"
+    keep.pending().mkdir(parents=True)
+    table = data.mounts()
+    table[Path("/persist")] = data.Mount("btrfs", Path(volume), "0:2")
+    table[state] = data.Mount("btrfs", Path(volume) / state.relative_to("/"), device)
+    with pytest.raises(ValueError, match="persistent"):
+        stark.dispatch(["keep", "--archive", "--dry-run"])
+
+
+@pytest.fixture
+def checkout(home, monkeypatch):
+    monkeypatch.chdir(home.parent)
+    monkeypatch.setattr(data, "PERSIST", home.parent / "persist")
+    monkeypatch.setattr(stark, "enter_checkout", lambda: None)
+    monkeypatch.setattr("builtins.input", lambda _: "y")
+    (home / ".state/stark").mkdir(parents=True)
+    (home / ".data/app").mkdir(parents=True)
+    (home / ".data/app/db").write_text("original")
+    file = Path("hosts") / os.uname().nodename / "persist.json"
+    file.parent.mkdir(parents=True)
+    file.write_text('{"files":{},"directories":{".config/other":"0700"}}')
+    with patch("subprocess.run"):  # git ls-files
+        yield file
+
+
+def test_keep_review_does_not_write(checkout, monkeypatch):
+    before = checkout.read_text()
+    monkeypatch.setattr("builtins.input", lambda _: "n")
+    stark.dispatch(["keep", ".data/app", "--dry-run"])
+    with pytest.raises(ValueError, match="Cancelled"):
+        stark.dispatch(["keep", ".data/app"])
+    assert checkout.read_text() == before
+    assert not keep.pending().parent.exists()
+
+
+def test_keep_rejects_installed_descendant(home, checkout):
+    managed = proposed(home)
+    managed["generated"].append(".data/app/settings")
+    (home.parent / "home-state.json").write_text(json.dumps(managed))
+    with pytest.raises(ValueError, match="managed"):
+        stark.dispatch(["keep", ".data/app", "--dry-run"])
+    assert not keep.pending().parent.exists()
+
+
+def test_keep_rejects_existing_or_redirected_storage(home, checkout):
+    saved = data.PERSIST / home.relative_to("/") / ".data"
+    saved.mkdir(parents=True)
+    (saved / "app").write_text("previous")
+    with pytest.raises(ValueError, match="persistent path"):
+        stark.dispatch(["keep", ".data/app", "--dry-run"])
+    saved.rename(saved.with_name("old"))
+    saved.touch()
+    app = next(e for e in data.inventory(home.parent) if e.relative == Path(".data/app"))
+    assert app.outcome == "clears"
+    assert app.blocked
+    saved.unlink()
+    saved.symlink_to("elsewhere")
+    with pytest.raises(ValueError, match="persistent path"):
+        stark.dispatch(["keep", ".data/app", "--dry-run"])
+    assert (saved.with_name("old") / "app").read_text() == "previous"
+
+
+def test_keep_requires_backup_sync(checkout):
+    before = checkout.read_text()
+
+    def run(args, **kwargs):
+        if args[0] == "sync":
+            raise OSError("sync failed")
+
+    with patch("subprocess.run", run), pytest.raises(OSError, match="sync failed"):
+        stark.dispatch(["keep", ".data/app"])
+    assert checkout.read_text() == before
+
+
+@pytest.mark.parametrize(
+    "change, error",
+    [
+        ({"home": "/home/other"}, "No matching"),
+        ({"templates": [".data/app/settings"]}, "managed"),
+        ({"directories": []}, "backup directory"),
+    ],
+)
+def test_keep_rolls_back_rejected_policy(home, checkout, change, error):
+    before = checkout.read_text()
+    state = proposed(home) | change
+    state["directories"].append(".data/app")
+    with (
+        patch("subprocess.check_output", return_value=json.dumps(state)),
+        pytest.raises(ValueError, match=error),
+    ):
+        stark.dispatch(["keep", ".data/app"])
+    assert checkout.read_text() == before
+    assert not keep.pending().exists()
+    assert next(keep.pending().parent.glob("failed-*/.data/app/db")).read_text() == "original"
+
+
+def test_keep_refuses_conflicts_and_open_files(home, checkout):
+    with pytest.raises(ValueError, match="overlapping"):
+        stark.dispatch(["keep", ".data/app", ".data/app/db"])
+    alias = home / "alias"
+    alias.hardlink_to(home / ".data/app/db")
+    with alias.open(), pytest.raises(ValueError, match="Close the app"):
+        stark.dispatch(["keep", ".data/app"])
+    (home / ".data/app/link").symlink_to(home)
+    with pytest.raises(ValueError, match="Unsupported link"):
+        stark.dispatch(["keep", ".data/app"])
+    (home / ".data/history").touch()
+    with pytest.raises(ValueError, match="managed"):
+        stark.dispatch(["keep", ".data/history"])
+    assert not keep.pending().exists()
+
+
+def keep_and_mount(home, target):
+    path = str(target.relative_to(home))
+    state = proposed(home)
+    if target.is_dir():
+        state["directories"].append(path)
+    else:
+        state["files"].append(path)
+    result = json.dumps(state)
+    with patch("subprocess.check_output", return_value=result):
+        stark.dispatch(["keep", path])
+    (home.parent / "home-state.json").write_text(result)
+    data.mounts()[target] = data.Mount("btrfs", Path("/@saved") / target.relative_to("/"), "0:2")
+
+
+def test_keep_resume_checks_mount_and_conflicts(home, checkout, monkeypatch):
+    target = home / ".data/app/db"
+    target.chmod(0o500)
+    keep_and_mount(home, target)
+    assert json.loads(checkout.read_text()) == {
+        "files": {".data/app/db": "0500"},
+        "directories": {".config/other": "0700"},
+    }
+    target.unlink()
+    target.write_text("new")
+    target.chmod(0o500)
+    with pytest.raises(ValueError, match="overwrite"):
+        stark.dispatch(["keep", "--resume"])
+    assert target.read_text() == "new"
+    target.chmod(0o600)
+    target.write_text("")
+    with pytest.raises(ValueError, match="permissions"):
+        stark.dispatch(["keep", "--resume"])
+    target.chmod(0o500)
+
+    def unmount(_):
+        table = data.mounts().copy()
+        del table[target]
+        patcher.setattr(data, "mounts", lambda: table)
+        return "y"
+
+    with monkeypatch.context() as patcher:
+        patcher.setattr("builtins.input", unmount)
+        with pytest.raises(ValueError, match="not mounted"):
+            stark.dispatch(["keep", "--resume"])
+    assert not target.read_bytes()
+    assert keep.pending().is_dir()
+
+    def interrupt(output, operation, source):
+        with pytest.raises(BlockingIOError):
+            os.close(os.open(target, os.O_RDONLY | os.O_NONBLOCK))
+        raise OSError("copy interrupted")
+
+    with (
+        patch("fcntl.ioctl", side_effect=interrupt),
+        pytest.raises(OSError, match="copy interrupted"),
+    ):
+        stark.dispatch(["keep", "--resume"])
+    assert not target.read_bytes()
+    assert target.stat().st_mode & 0o777 == 0o500
+    assert keep.pending().is_dir()
+    # The sandbox may be tmpfs. The VM exercises the actual Btrfs clone.
+    with patch(
+        "fcntl.ioctl", side_effect=lambda dest, op, src: os.write(dest.fileno(), os.read(src, 100))
+    ):
+        stark.dispatch(["keep", "--resume"])
+    assert target.read_text() == "original"
+    assert target.stat().st_mode & 0o777 == 0o500
+    assert next(keep.pending().parent.glob("restored-*/.data/app/db")).read_text() == "original"
+    assert not keep.pending().exists()
+
+
+def test_keep_partial_restore(home, checkout):
+    target = home / ".data/app"
+    missing = target / "nested/missing"
+    missing.parent.mkdir()
+    missing.write_text("recover me")
+    missing.chmod(0o600)
+    missing.parent.chmod(0o500)
+    target.chmod(0o500)
+    keep_and_mount(home, target)
+    target.chmod(0o700)
+    missing.parent.chmod(0o700)
+    missing.unlink()
+    missing.parent.rmdir()
+    target.chmod(0o500)
+    preview = home.parent / "home-state.json"
+    result = preview.read_text()
+    preview.write_text(json.dumps(proposed(home) | {"templates": [".data/app/nested/missing"]}))
+    with pytest.raises(ValueError, match="managed"):
+        stark.dispatch(["keep", "--resume"])
+    assert not missing.exists()
+    preview.write_text(result)
+    backup = keep.pending() / missing.relative_to(home)
+    backup.write_text("corrupt")
+    with pytest.raises(ValueError, match="Backup or destination changed"):
+        stark.dispatch(["keep", "--resume"])
+    assert not missing.exists()
+    backup.write_text("recover me")
+    inode = (target / "db").stat().st_ino
+
+    def interrupt(source, output):
+        output.write(source.read(3))
+        raise OSError("copy interrupted")
+
+    with (
+        patch("shutil.copyfileobj", side_effect=interrupt),
+        pytest.raises(OSError, match="interrupted"),
+    ):
+        stark.dispatch(["keep", "--resume"])
+    assert not list(missing.parent.iterdir())
+    assert target.stat().st_mode & 0o777 == 0o500
+    assert missing.parent.stat().st_mode & 0o777 == 0o500
+    stark.dispatch(["keep", "--resume"])
+    assert missing.read_text() == "recover me"
+    assert missing.stat().st_mode & 0o777 == 0o600
+    assert target.stat().st_mode & 0o777 == 0o500
+    assert missing.parent.stat().st_mode & 0o777 == 0o500
+    assert (target / "db").stat().st_ino == inode
+
+
+def test_archive_retains_backup(home, monkeypatch):
+    keep.pending().mkdir(parents=True)
+    (keep.pending() / "saved").write_text("original")
+    stark.dispatch(["keep", "--archive", "--dry-run"])
+    monkeypatch.setattr("builtins.input", lambda _: "n")
+    with pytest.raises(ValueError, match="Cancelled"):
+        stark.dispatch(["keep", "--archive"])
+    monkeypatch.setattr("builtins.input", lambda _: "y")
+    stark.dispatch(["keep", "--archive"])
+    assert not keep.pending().exists()
+    assert next(keep.pending().parent.glob("archived-*/saved")).read_text() == "original"
 
 
 def test_home_reports_inaccessible_branch(home, monkeypatch, capsys):

@@ -36,7 +36,10 @@
     {
       imports = [ ./television.nix ];
       home.sessionVariables.NH_OS_FLAKE = config.lib.stark.checkout;
-      persist.directories = [ "${config.xdg.stateHome}/tack" ];
+      persist.directories = [
+        "${config.xdg.stateHome}/stark"
+        "${config.xdg.stateHome}/tack"
+      ];
       home.packages = [
         pkgs.tack
         (import ./package.nix {

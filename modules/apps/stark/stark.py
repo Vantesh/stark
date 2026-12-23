@@ -464,6 +464,16 @@ def inspect_home(outcome: str | None = None) -> None:
             print(f"{entry.label}\t{display_path(str(entry.relative))}")
 
 
+def keep_paths(paths: list[str], dry_run: bool, resume: bool, archive: bool) -> None:
+    from . import keep
+
+    if sum((resume, archive, bool(paths))) != 1:
+        raise ValueError("Specify paths, --resume or --archive.")
+    if paths:
+        enter_checkout()
+    keep.run(paths, dry_run, POLICY, archive)
+
+
 def command_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="stark", description=__doc__)
     commands = parser.add_subparsers(required=True)
@@ -512,6 +522,17 @@ def command_parser() -> argparse.ArgumentParser:
     clean = commands.add_parser("prune", help="Remove old, unprotected system generations")
     clean.add_argument("keep", nargs="?", type=int, metavar="N", default=MIN_GENERATIONS)
     clean.set_defaults(run=prune)
+
+    keep = commands.add_parser("keep", help="Back up and declare home data for the next boot")
+    keep.add_argument("paths", nargs="*", metavar="PATH")
+    keep.add_argument("--dry-run", action="store_true", help="Review without writing")
+    keep.add_argument(
+        "--resume", action="store_true", help="Verify mounts and restore after reboot"
+    )
+    keep.add_argument(
+        "--archive", action="store_true", help="Retain the pending backup without restoring"
+    )
+    keep.set_defaults(run=keep_paths)
 
     return parser
 
