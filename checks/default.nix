@@ -128,7 +128,6 @@ in
   stark = import ./stark/package.nix { inherit pkgs stark; };
   hyprland-config = config.system.build.hyprlandCheck;
   hyprland-enabled = enabled.config.system.build.hyprlandCheck;
-  nix-maintenance = import ./system/maintenance.nix { inherit config lib pkgs; };
   noctalia-config = config.system.build.noctaliaCheck;
   noctalia-enabled = enabled.config.system.build.noctaliaCheck;
   noctalia-unknown = import ./apps/noctalia.nix { inherit config pkgs; };

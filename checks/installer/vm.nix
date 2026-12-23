@@ -388,6 +388,8 @@ pkgs.testers.runNixOSTest {
               set -eu
               profile=/nix/var/nix/profiles/system
               before=$(readlink -f "$profile")
+              systemctl is-active --quiet nix-gc.timer
+              systemctl is-active --quiet nix-optimise.timer
               systemctl start nix-gc.service
               test "$(readlink -f "$profile")" = "$before"
               test -x "$before/bin/switch-to-configuration"

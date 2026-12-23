@@ -44,7 +44,6 @@ bug in [stark/test_storage.py](stark/test_storage.py).
 | [apps/](apps/) | Shell and desktop integrations with optional apps enabled and disabled |
 | [exports.nix](exports.nix) | Public modules in standalone Home Manager and NixOS configurations |
 | [home/](home/) | Home Manager backups and persistence declarations |
-| [system/](system/) | Nix maintenance timers |
 
 ## Writing tests
 
