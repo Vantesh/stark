@@ -22,17 +22,8 @@ pytest -q checks/installer/
 nix build --no-link .#checks.x86_64-linux.installer-sizing
 ```
 
-For a focused check in `nix develop`:
-
-```sh
-pytest -q checks/stark/test_update.py
-pytest -q checks/installer/
-nix build --no-link .#checks.x86_64-linux.installer-sizing
-```
-
-[CI](../.github/workflows/ci.yml) runs only link, Actionlint and Gitleaks
-checks for changes limited to documentation, artwork and workflows.
-When Jarvis’s fingerprint package changes, reproduce the extra build with:
+For documentation links, run `nix build --no-link .#checks.x86_64-linux.links`.
+When Jarvis’s fingerprint package changes, reproduce the [CI build](../.github/workflows/ci.yml) with:
 
 ```sh
 nix build -L --no-link .#nixosConfigurations.jarvis.config.services.fprintd.package
