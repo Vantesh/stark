@@ -9,53 +9,44 @@
   <em>Proof that declarative systems have a heart.</em>
 </p>
 
-Stark is my NixOS configuration for desktops and headless machines. I use it
-on [Jarvis](hosts/jarvis/default.nix), my Dell Precision 5530.
-
-## Why Stark?
-
-I want to be able to rebuild my workstation without remembering every
-change I made to it. I also want to take my shell to another machine
-without bringing along my desktop, hardware settings or Git identity.
-
-Each machine chooses [profiles](profiles/) that share the same underlying
-modules. The desktop includes the shell. A headless machine can use the
-shell on its own.
-
-Stark makes a deliberate choice about what to keep. On a standard install,
-personal folders like `~/Projects` survive reboots automatically. Application
-settings, data and state under `~/.config`, `~/.local/share` and `~/.local/state`
-start fresh unless Stark generates them or explicitly keeps them.
-
-That gives me two ways to undo a mistake. I can boot an older system
-without rewinding my work, or restore a file from a local snapshot
-without rolling back the system.
+Stark is a NixOS configuration for x86-64 desktops and headless machines.
+[Jarvis](hosts/jarvis/default.nix) is the configuration for a Dell Precision 5530.
 
 ## Getting started
 
-**Installing Stark erases the selected drive.** The [USB installer](docs/installation.md)
-sets up an encrypted system on an x86-64 UEFI machine. After installation,
-use `stark` to rebuild, update dependencies and compare generations.
+- **Keep your current system:** [Import an app, shell or desktop](docs/reuse.md)
+  without replacing your accounts or disk layout.
+- **Install Stark:** [Boot from a NixOS USB](docs/installation.md) on a UEFI
+  machine. The installer **erases the selected drive**.
 
-Already have a NixOS or Home Manager configuration?
-[Import individual modules or a profile](docs/reuse.md) and keep your
-existing users and disk layout.
+On a fresh install, **home resets on reboot**. Personal folders such as
+`~/Projects`, declared app data and `~/.cache` survive. Run `stark` before
+rebooting to [check what you need to save](docs/storage.md#before-rebooting).
 
 ## Documentation
 
-- [Architecture](ARCHITECTURE.md) — how Stark builds a system and where data lives
-- [Configuration](docs/configuration.md) — hosts, profiles, applications and identity
-- [Storage and persistence](docs/storage.md) — what survives a reboot and how to keep app data
-- [Maintenance](docs/maintenance.md) — rebuilds, updates, generations and logs
-- [Secure Boot](docs/secure-boot.md) — signing keys and TPM unlock
-- [Secrets](docs/secrets.md) — how a host gets its secrets and where to restore its age key
-- [Recovery](docs/recovery.md) — boot a working system or restore files
+| Guide | Topics |
+| --- | --- |
+| [Architecture](docs/architecture.md) | Where to make changes in the repository |
+| [Configuration](docs/configuration.md) | Hosts, profiles, applications and identity |
+| [Storage and persistence](docs/storage.md) | What survives a reboot and how to keep app data |
+| [Secrets](docs/secrets.md) | Host secrets and age key restoration |
+| [Secure Boot](docs/secure-boot.md) | Signing keys and TPM2 unlock |
+| [Maintenance](docs/maintenance.md) | Rebuilds, updates, generations and logs |
+| [Recovery](docs/recovery.md) | Booting a working generation and restoring files |
 
 ## Contributing
 
-See [Contributing](CONTRIBUTING.md) for development conventions and
+See [Contributing](.github/CONTRIBUTING.md) for development conventions and
 [Tests](checks/README.md) for the checks to run. Report security issues
-[privately](SECURITY.md).
+[privately](.github/SECURITY.md).
+
+## Did AI help with Stark?
+
+> “Actually, he’s the boss. I just pay for everything and design everything
+> and make everyone look cooler.”
+>
+> — Tony Stark, *Avengers: Age of Ultron*
 
 <p align="center">
   <sub>Built in a cave, with a box of flakes.</sub>
