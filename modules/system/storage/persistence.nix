@@ -123,12 +123,8 @@ in
     boot.initrd.systemd = {
       storePaths = [ "${pkgs.util-linux}/bin/findmnt" ];
       targets.initrd.unitConfig.RequiresMountsFor = map (path: "/sysroot${path}") initrdPaths;
-      # All persistent mounts are below sysroot, which no longer waits for the pool.
-      services.systemd-hibernate-resume = {
-        requiredBy = [ "sysroot.mount" ];
-        before = [ "sysroot.mount" ];
-        serviceConfig.RemainAfterExit = true;
-      };
+      # Native ordering waits for resume, but does not propagate failure.
+      services.systemd-hibernate-resume.requiredBy = [ "sysroot.mount" ];
       services.restore-identity = {
         unitConfig.DefaultDependencies = false;
         requiredBy = [

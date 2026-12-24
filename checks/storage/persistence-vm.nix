@@ -137,6 +137,13 @@ pkgs.testers.runNixOSTest {
       imports = [ common ];
     };
     inherit client;
+    failedresume = {
+      imports = [ client ];
+      boot.initrd.systemd.services.systemd-hibernate-resume.serviceConfig.ExecStart = [
+        ""
+        "${pkgs.coreutils}/bin/false"
+      ];
+    };
     wrong = {
       imports = [ client ];
       virtualisation.fileSystems."/var/cache" =
@@ -226,8 +233,7 @@ pkgs.testers.runNixOSTest {
       def boot_from(previous: QemuMachine, current: QemuMachine, marker: str) -> None:
           previous.shutdown()
           if previous is rescue:
-              # Give each bad mount an otherwise bootable disk.
-              for broken in (wrong, missing):
+              for broken in (wrong, missing, failedresume):
                   shutil.copyfile(rescue.state_dir / "empty0.qcow2", broken.state_dir / "empty0.qcow2")
           (previous.state_dir / "empty0.qcow2").rename(current.state_dir / "empty0.qcow2")
           current.start()
@@ -511,8 +517,12 @@ pkgs.testers.runNixOSTest {
         rm /persist/etc/shadow
       """)
       client.shutdown()
-      for broken in (client, wrong, missing):
-          reason = "Missing persistent etc/shadow" if broken is client else "Expected @cache at /sysroot/var/cache"
+      for broken, reason in (
+          (client, "Missing persistent etc/shadow"),
+          (wrong, "Expected @cache at /sysroot/var/cache"),
+          (missing, "Expected @cache at /sysroot/var/cache"),
+          (failedresume, "Dependency failed for /sysroot[.]"),
+      ):
           broken.start()
           # The mount failure can trigger emergency mode before the diagnostic arrives.
           broken.wait_for_console_text(f"(?s)^(?=.*{reason})(?=.*Reached target Emergency Mode)", timeout=60)
