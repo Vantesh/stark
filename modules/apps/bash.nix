@@ -6,7 +6,7 @@
       ...
     }:
     {
-      persist.directories = [ (builtins.dirOf config.programs.bash.historyFile) ];
+      persist.directories = [ (dirOf config.programs.bash.historyFile) ];
       home.shellAliases.diff = "diff --color=auto";
       programs.bash = {
         enable = true;

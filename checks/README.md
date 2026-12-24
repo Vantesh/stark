@@ -19,7 +19,8 @@ For a focused check in `nix develop`:
 ```sh
 pytest -q checks/stark/test_update.py
 pytest -q checks/installer/
-nix build --no-link .#checks.x86_64-linux.installer-sizing
+nix build --no-link -L .#checks.x86_64-linux.{formatting,nix-lint,python}
+nix build --no-link .#checks.x86_64-linux.{installer-revision,installer-sizing}
 ```
 
 For documentation links, run `nix build --no-link .#checks.x86_64-linux.links`.

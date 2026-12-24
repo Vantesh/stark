@@ -5,6 +5,7 @@
   mkHost,
   lib,
   pkgs,
+  install,
   stark,
 }:
 let
@@ -126,6 +127,7 @@ in
     assert !(installable { services.userborn.enable = true; });
     assert !(installable { security.shadow.enable = false; });
     pkgs.emptyFile;
+  installer-revision = import ./installer/revision.nix { inherit pkgs install; };
   installer-sizing = import ./installer/sizing.nix { inherit host pkgs; };
   ordinary-home = import ./storage/ordinary.nix { inherit mkTestHost lib pkgs; };
   stark = import ./stark/package.nix { inherit pkgs stark; };

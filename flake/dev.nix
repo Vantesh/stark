@@ -14,27 +14,25 @@
       # Keep unrelated edits out of the lint and test cache keys.
       source = fileset: lib.fileset.toSource { inherit root fileset; };
       files = ext: lib.fileset.fileFilter (file: file.hasExt ext);
-      nixSource = source (lib.fileset.difference (files "nix" root) ../.tack/default.nix);
+      nixFiles = lib.fileset.difference (files "nix" root) ../.tack/default.nix;
+      pythonFiles = lib.fileset.union (files "py" root) ../pyproject.toml;
       workflows = source (
         lib.fileset.unions [
           ../.github/workflows
           ../.github/actionlint.yaml
         ]
       );
-      pythonSource = source (
-        lib.fileset.unions [
-          (files "py" root)
-          (files "json" ../installer)
-          ../pyproject.toml
-        ]
-      );
+      pythonSource = source (lib.fileset.union pythonFiles (files "json" ../installer));
       pythonTools = [
         (pkgs.python3.withPackages (ps: [ ps.pytest ]))
         pkgs.ruff
         pkgs.pyrefly
+        pkgs.bash
+        pkgs.gitMinimal
+        pkgs.nix.out
       ];
       nixLinters = [
-        pkgs.nixfmt
+        pkgs.nixf
         pkgs.statix
         pkgs.deadnix
       ];
@@ -48,6 +46,7 @@
             pkgs.actionlint
             pkgs.gitleaks
             pkgs.lychee
+            pkgs.nixfmt
             pkgs.tack
           ];
       };
@@ -73,49 +72,11 @@
             lib
             pkgs
             ;
-          inherit (self'.packages) stark;
+          inherit (self'.packages) install stark;
         }
         // {
           inherit (self'.packages) install;
-          installer-revision =
-            let
-              launcher = revision: "${self'.packages.install.override { inherit revision; }}/bin/stark-install";
-              pinned = launcher "refs/tags/pinned";
-            in
-            pkgs.runCommand "installer-revision" { nativeBuildInputs = [ pkgs.gitMinimal ]; } ''
-              export HOME=$TMPDIR GIT_ALLOW_PROTOCOL=file PYTHONDONTWRITEBYTECODE=1
-              git init -qb main origin
-              git -C origin config user.name Test
-              git -C origin config user.email test@example.org
-              git config --global url."file://$PWD/origin".insteadOf https://github.com/Vantesh/stark.git
-              cat > origin/installer.py <<'PY'
-              import subprocess, sys
-              assert sys.argv[1:] == ["--help"]
-              subprocess.run(["git", "rev-parse", "HEAD"], check=True)
-              subprocess.run(["git", "status", "-sb"], check=True)
-              sys.exit(42)
-              PY
-              git -C origin add installer.py
-              git -C origin commit -qm pinned
-              git -C origin tag pinned
-              git -C origin commit --allow-empty -qm newer
-
-              mkdir work
-              export TMPDIR=$PWD/work
-              status=0
-              ${pinned} --help > actual || status=$?
-              test "$status" = 42
-              git -C origin rev-parse pinned > expected
-              echo '## main' >> expected
-              diff -u expected actual
-              test -z "$(ls -A work)"
-
-              if ${pinned} --generate=atlas 2>error; then exit 1; fi
-              grep -F 'Generate hosts in a checkout' error
-              if ${launcher ""} --help 2>error; then exit 1; fi
-              grep -F 'For a working tree' error
-              touch "$out"
-            '';
+          formatting = self'.formatter.check (source (lib.fileset.union nixFiles pythonFiles));
 
           # TODO: Once pinned Nixpkgs ships Arbitre (NixOS/nixpkgs#604031), replace
           # Actionlint here and in the dev shell. Check workflows and Dependabot
@@ -137,34 +98,37 @@
             touch "$out"
           '';
           nix-lint = pkgs.runCommand "nix-lint" { nativeBuildInputs = nixLinters; } ''
-            cd ${nixSource}
-            find . -name '*.nix' -print0 | xargs -0 nixfmt --check
+            cd ${source nixFiles}
             statix check .
             deadnix --fail --hidden .
+            ${lib.getExe pkgs.python3} - <<'PY'
+            import json, subprocess
+            from pathlib import Path
+
+            failed = False
+            for path in sorted(Path(".").rglob("*.nix")):
+                output = subprocess.check_output(["nixf-tidy", "--variable-lookup"], input=path.read_bytes())
+                for diagnostic in json.loads(output):
+                    pos = diagnostic["range"]["lCur"]
+                    message = diagnostic["message"].format(*diagnostic["args"])
+                    print(f"{path}:{pos['line'] + 1}:{pos['column'] + 1}: {message} [{diagnostic['sname']}]")
+                    failed = True
+            raise SystemExit(failed)
+            PY
             touch "$out"
           '';
-          python =
-            pkgs.runCommand "python-check"
-              {
-                nativeBuildInputs = pythonTools ++ [
-                  pkgs.bash
-                  pkgs.gitMinimal
-                  pkgs.nix.out
-                ];
-              }
-              ''
-                export HOME=$TMPDIR/home
-                mkdir -p "$HOME"
-                cd ${pythonSource}
-                ruff check --no-cache .
-                ruff format --check --no-cache .
-                # TODO: Once Nixpkgs ships Pyrefly >= 1.5.2, set strict, the checks/** default
-                # override and invalid-format-spec in pyproject.toml. Run Pyrefly once; keep linting in Ruff.
-                pyrefly check --preset strict --project-excludes 'checks/**'
-                pyrefly check checks
-                python3 -B -m pytest -q -p no:cacheprovider checks
-                touch "$out"
-              '';
+          python = pkgs.runCommand "python-check" { nativeBuildInputs = pythonTools; } ''
+            export HOME=$TMPDIR/home
+            mkdir -p "$HOME"
+            cd ${pythonSource}
+            ruff check --no-cache .
+            # TODO: Once Nixpkgs ships Pyrefly >= 1.5.2, set strict, the checks/** default
+            # override and invalid-format-spec in pyproject.toml. Run Pyrefly once; keep linting in Ruff.
+            pyrefly check --preset strict --project-excludes 'checks/**'
+            pyrefly check checks
+            python3 -B -m pytest -q -p no:cacheprovider checks
+            touch "$out"
+          '';
         };
     };
 }
