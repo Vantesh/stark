@@ -20,7 +20,6 @@ complete -c stark -n "$view" -a root -d 'List ephemeral root files outside /home
 complete -c stark -n "$view" -a home -d 'Preview home reset impact'
 complete -c stark -n "$view" -a persist -d 'Show mounts, persistent paths and SSH host keys'
 complete -c stark -n "$view" -a stale -d 'Report unclaimed paths under /persist'
-complete -c stark -n '__fish_seen_subcommand_from inspect; and __fish_seen_subcommand_from root' -l include-saved -d 'Include saved mutable files'
 
 complete -c stark -n '__fish_seen_subcommand_from inspect; and __fish_seen_subcommand_from home' -l filter -r -a 'clears persistent'
 complete -c stark -n '__fish_seen_subcommand_from keep' -F -l dry-run -d 'Review without writing'

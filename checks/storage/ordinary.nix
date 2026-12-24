@@ -40,8 +40,8 @@ assert
     "/.snapshots"
   ];
 assert !lib.any (mount: lib.hasPrefix "/home/" mount.where) config.systemd.mounts;
-assert !(config.boot.initrd.systemd.services ? restore-identity);
-assert !(config.systemd.services ? save-accounts || config.systemd.timers ? stark-snapshots);
+assert !(config.boot.initrd.systemd.services ? check-persistence);
+assert !(config.systemd.timers ? stark-snapshots);
 assert !(config.environment.etc ? "stark/home-state.json");
 assert config.services.openssh.hostKeys != [ ];
 assert lib.all (key: lib.hasPrefix "/etc/ssh/" key.path) config.services.openssh.hostKeys;

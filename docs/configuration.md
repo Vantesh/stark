@@ -35,6 +35,11 @@ The root password is locked.
 With `profiles.storage`, **don’t change the login name or UID**: they must
 match the [saved home and cache](recovery.md#inspect-and-back-up-files).
 Change your password with `passwd`; it survives reboots, rebuilds and rollbacks.
+If saving fails, the new password can work until reboot while the old one
+remains on disk. Check that `/persist` is writable and run `passwd` again
+with the new password before restarting.
+Only the login password persists. Administrative changes such as `passwd -l`
+and password expiry settings reset on reboot.
 
 ## Profiles
 

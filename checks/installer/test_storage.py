@@ -94,19 +94,10 @@ def test_recipe_install_and_build_scratch_use_target(installer, tmp_path):
     assert f"build-dir = {tmp_path}/nix" in config.splitlines()
 
 
-@pytest.mark.parametrize(
-    "profile,volume,error",
-    [
-        ("/nix/store/other", "@persist", "profile differs"),
-        ("/nix/store/system", "@other", "manifest differs"),
-    ],
-)
-def test_install_mismatch_stops_before_seeding(
-    installer, probe_output, tmp_path, profile, volume, error
-):
-    plan = {"system": "/nix/store/system", "manifest": {"mounts": {"/persist": "@persist"}}}
-    probe_output.side_effect = [profile, json.dumps({"mounts": {"/persist": volume}})]
+def test_install_mismatch_stops_before_seeding(installer, probe_output, tmp_path):
+    plan = {"system": "/nix/store/system"}
+    probe_output.return_value = "/nix/store/other"
     installer.run = Mock()
-    with pytest.raises(ValueError, match=error):
+    with pytest.raises(ValueError, match="profile differs"):
         installer.seed_system(tmp_path, plan, tmp_path, "$y$j9T$salt$hash")
     installer.run.assert_not_called()

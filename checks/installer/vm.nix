@@ -294,16 +294,16 @@ pkgs.testers.runNixOSTest {
       test ! -e persist/home/alice/.config/temporary
       test ! -e persist/var/lib/nixos/declarative-users
       test ! -e persist/var/lib/nixos/declarative-groups
-      for file in etc/subuid etc/subgid var/lib/nixos/{uid-map,gid-map,auto-subuid-map}; do
+      for file in var/lib/nixos/{uid-map,gid-map,auto-subuid-map}; do
         cmp "$file" "persist/$file"
-        grep -Fx "$file" persist/.required
       done
       cd /mnt
       test "$(echo @*)" = "@cache @log @nix @persist @snapshots @tmp"
       test "$(stat -c %a @persist/home/alice)" = 700
     """, timeout=timedelta(minutes=15))
     def identity(prefix: str) -> str:
-        return f"cat {prefix}/etc/machine-id; grep '^alice:' {prefix}/etc/passwd {prefix}/etc/shadow -h | sha256sum"
+        login = f"cat {prefix}/etc/login" if prefix else "grep '^alice:' /etc/shadow | cut -d: -f2"
+        return f"cat {prefix}/etc/machine-id; {login} | sha256sum"
 
     live.succeed("test -d /mnt/@persist/home/alice/Projects/stark/.git")
     seeded = live.succeed(identity("/mnt/@persist"))
@@ -325,7 +325,6 @@ pkgs.testers.runNixOSTest {
           set -eu
           test "$(hostname)" = atlas
           grep -q '^root:!:' /etc/shadow
-          grep -q '^root:!:' /persist/etc/shadow
           echo 'Test-guest-782!' | pamtester login alice authenticate acct_mgmt
           grep '^install:' /run/current-system/stark-source
           test "$(findmnt -nr -M / -o FSTYPE)" = tmpfs
@@ -368,8 +367,7 @@ pkgs.testers.runNixOSTest {
           test "$(readlink -f /dev/pool/swap)" = "$(readlink -f $(swapon --noheadings --show=NAME))"
           swap=$(lsblk -bdno SIZE /dev/pool/swap)
           test "$swap" = "${toString (ramGiB * 1024 * 1024 * 1024)}"
-          test -s /persist/.required
-          while read -r path; do test -s "/persist/$path"; done </persist/.required
+          test "$(stat -c %u:%g:%a /persist/etc/login)" = 0:0:600
           cd /persist/home/alice/Projects/stark
           src=/run/current-system/src
           test -L "$src"

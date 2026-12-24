@@ -37,6 +37,7 @@ Disk = TypedDict(
 
 class Manifest(TypedDict):
     mounts: dict[str, str]
+    accountMaps: list[str]
 
 
 class Plan(TypedDict):
@@ -389,7 +390,6 @@ mv -T --update=none-fail -- "$stage" "$2"
 def evaluate(source: Path, host: str, disk: Path) -> Plan:
     for required in (
         "installer/seed.py",
-        "installer/state.json",
         "installer/host.json",
     ):
         if not (source / required).is_file():
@@ -452,7 +452,6 @@ def install(host: str, disk: Path, identity: Disk):
         ui.heading("Deliver checkout")
         deliver_checkout(TARGET, user, checkout, Path("/persist/home") / user / destination)
         ui.heading("Accounts and persistence")
-        ui.note("Verify installed persistence manifest")
         seed_system(TARGET, plan, source, hashed)
         ui.heading(f"Installation complete  {ui.elapsed()}")
         ui.fields(Host=host, Login=user, Checkout=f"~/{destination}")
@@ -561,9 +560,6 @@ def seed_system(target: Path, plan: Plan, source: Path, hashed: str):
     chroot = ["sudo", "chroot", target]
     if seed.output(*chroot, profile / "sw/bin/readlink", "-f", profile) != plan["system"]:
         raise ValueError("Installed system profile differs from the plan.")
-    manifest = seed.output(*chroot, profile / "sw/bin/cat", profile / "etc/stark/system-state.json")
-    if json.loads(manifest) != plan["manifest"]:
-        raise ValueError("Installed persistence manifest differs from the plan.")
     run(
         "sudo",
         sys.executable,
@@ -571,7 +567,7 @@ def seed_system(target: Path, plan: Plan, source: Path, hashed: str):
         "--",
         plan["user"],
         target,
-        manifest,
+        json.dumps(plan["manifest"]),
         plan["checkout"],
         stdin=hashed,
     )

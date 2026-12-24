@@ -17,11 +17,7 @@
       usesUnixAuth = name: pam.${name}.enable or false && pam.${name}.unixAuth;
       allCommands = cmd: (cmd.command or cmd) == "ALL";
       noOtherPasswords =
-        u:
-        u.password == null
-        && u.hashedPasswordFile == null
-        && u.initialPassword == null
-        && u.initialHashedPassword == null;
+        u: u.password == null && u.initialPassword == null && u.initialHashedPassword == null;
     in
     {
       users.users.root.hashedPassword = "!";
@@ -43,7 +39,11 @@
           message = "Each users.users name must match its attribute key.";
         }
         {
-          assertion = users.root.enable && users.root.hashedPassword == "!" && noOtherPasswords users.root;
+          assertion =
+            users.root.enable
+            && users.root.hashedPassword == "!"
+            && users.root.hashedPasswordFile == null
+            && noOtherPasswords users.root;
           message = "Keep root enabled with only users.users.root.hashedPassword = \"!\".";
         }
         {
@@ -54,6 +54,7 @@
             && login.expires == null
             && login.shell != null
             && builtins.elem (utils.toShellPath login.shell) loginShells
+            && login.hashedPasswordFile == (config.lib.stark.systemState.loginFile or null)
             && login.hashedPassword == null
             && noOtherPasswords login;
           message = "Stark requires ${user} as its only normal user, with a home, a login shell and no expiry. Set the password in the installer.";

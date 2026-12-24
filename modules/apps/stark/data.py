@@ -13,7 +13,7 @@ PERSISTENT = {"durable", "cache"}
 
 
 class SystemState(TypedDict):
-    state: dict[str, list[str]]
+    loginFile: str
     mounts: dict[str, str]
     directories: list[str]
     files: list[str]

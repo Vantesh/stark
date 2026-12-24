@@ -7,10 +7,8 @@ import re
 import subprocess
 import sys
 import uuid
-from collections.abc import Iterable
 from pathlib import Path
 
-STATE = json.loads(Path(__file__).with_name("state.json").read_text())
 POOL_DEVICE = Path("/dev/pool/root")
 SWAP_DEVICE = Path("/dev/pool/swap")
 
@@ -79,47 +77,9 @@ def check_home(root: Path, user: str):
 
 
 def login_hash(value: str) -> str:
-    if not re.fullmatch(r"\$y(?:\$[./0-9A-Za-z]+){3}", value):
+    if not re.fullmatch(r"\$y\$[./0-9A-Za-z]+\$[./0-9A-Za-z]{22}\$[./0-9A-Za-z]{43}", value):
         raise ValueError("Invalid password hash.")
     return value
-
-
-def check_credentials(path: Path, user: str, expected: str):
-    require(path.resolve() == path and path.is_file(), "Unsafe shadow path")
-    info = path.stat()
-    require(
-        info.st_uid == os.geteuid() and f"{info.st_mode & 0o7777:o}" in STATE["shadowModes"],
-        "Unsafe shadow owner or permissions",
-    )
-    entries = {}
-    for line in path.read_text().splitlines():
-        fields = line.split(":")
-        require(len(fields) == 9 and fields[0] not in entries, "Invalid shadow entry")
-        entries[fields[0]] = fields[1]
-    require(entries.get("root") == "!", "Expected a locked root password")
-    require(entries.get(user) == expected, f"Unexpected password state for {user}")
-
-
-def check_files(root: Path, names: Iterable[str]):
-    for name in names:
-        path = root / relative_directory(name)
-        require(
-            path.resolve() == path and path.is_file() and path.stat().st_size,
-            f"Missing or unsafe {name}",
-        )
-
-
-def state_paths(root: Path) -> list[str]:
-    required = STATE["requiredMutable"] + STATE["requiredPersistent"]
-    mid = root / "etc/machine-id"
-    if mid.exists() and mid.stat().st_size:
-        require(re.fullmatch("[0-9a-f]{32}", mid.read_text().strip()), "Invalid machine ID")
-    else:
-        required.remove("etc/machine-id")
-    optional = STATE["optionalMutable"] + STATE["optionalPersistent"]
-    required.extend(name for name in optional if (root / name).exists())
-    check_files(root, required)
-    return required
 
 
 def relative_directory(name: object):
@@ -132,53 +92,37 @@ def relative_directory(name: object):
     return name
 
 
-def set_login_password(root: Path, user: str, hashed: str):
-    shadow = root / "etc/shadow"
-    check_credentials(shadow, user, "!")
-    subprocess.run(
-        ["chroot", root, "/nix/var/nix/profiles/system/sw/bin/chpasswd", "-e"],
-        input=f"{login_name(user)}:{login_hash(hashed)}\n",
-        text=True,
-        check=True,
-    )
-
-
-def seed(root: Path, user: str, checkout: Path):
+def seed(root: Path, user: str, checkout: Path, account_maps: list[str]):
     persist = root / "persist"
     persist.chmod(0o700)
     (root / ".snapshots").chmod(0o700)
     home = check_home(root, user)
     repo = home / checkout
     require(repo.resolve() == repo and repo.is_dir(), f"Missing or unsafe checkout: {repo}")
-    hashed = sys.stdin.read()
-    set_login_password(root, user, hashed)
-    required = state_paths(root)
-    copy_state(root, persist, required)
-    if "etc/machine-id" not in required:
-        with (persist / "etc/machine-id").open("x") as machine_id:
-            print(uuid.uuid4().hex, file=machine_id)
-        required.append("etc/machine-id")
-    with (persist / ".required").open("x") as manifest_file:
-        print(*required, sep="\n", file=manifest_file)
-    validate_identity(persist, user, hashed)
-
-
-def validate_identity(persist: Path, user: str, hashed: str):
-    required = (persist / ".required").read_bytes()
-    require(required.endswith(b"\n"), "Truncated .required")
-    paths = set(required[:-1].decode().split("\n"))
-    mandatory = set(STATE["requiredMutable"] + STATE["requiredPersistent"])
-    allowed = mandatory.union(STATE["optionalMutable"], STATE["optionalPersistent"])
-    require(mandatory <= paths <= allowed, "Invalid .required file list")
-    check_files(persist, paths)
-    check_credentials(persist / "etc/shadow", user, hashed)
-    mid = (persist / "etc/machine-id").read_bytes().rstrip(b"\n")
-    require(re.fullmatch(b"[0-9a-f]{32}", mid), "Invalid persistent machine ID")
+    hashed = login_hash(sys.stdin.read())
+    copy_state(root, persist, account_maps)
+    etc = persist / "etc"
+    etc.mkdir(mode=0o700)
+    mid = root / "etc/machine-id"
+    machine_id = (
+        mid.read_text().strip() if mid.exists() and mid.stat().st_size else uuid.uuid4().hex
+    )
+    require(re.fullmatch("[0-9a-f]{32}", machine_id), "Invalid machine ID")
+    with (etc / "machine-id").open("x") as file:
+        print(machine_id, file=file)
+    fd = os.open(etc / "login", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w") as login:
+        print(hashed, file=login)
+    output("sync", "-f", persist)
 
 
 def copy_state(root: Path, persist: Path, required: list[str]):
     for name in required:
-        src = root / name
+        src = root / relative_directory(name)
+        require(
+            src.resolve() == src and src.is_file() and src.stat().st_size,
+            f"Missing or unsafe {name}",
+        )
         dst = persist / name
         require(dst.resolve() == dst, f"Unsafe destination: {dst}")
         require(not dst.exists(), f"Collision: {dst}")
@@ -194,11 +138,12 @@ def main():
     parser.add_argument("checkout", type=checkout_path)
     args = parser.parse_args()
     require(os.geteuid() == 0, "Account setup requires root")
-    check_target_mounts(args.target, json.loads(args.manifest)["mounts"])
+    manifest = json.loads(args.manifest)
+    check_target_mounts(args.target, manifest["mounts"])
     require(
         "crypt" in output("lsblk", "-snro", "TYPE", POOL_DEVICE).split(), "Expected encrypted pool"
     )
-    seed(args.target, args.user, args.checkout)
+    seed(args.target, args.user, args.checkout, manifest["accountMaps"])
 
 
 if __name__ == "__main__":

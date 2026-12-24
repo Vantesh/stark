@@ -149,15 +149,16 @@ Mount the top-level Btrfs volume read-only with log replay disabled:
 sudo lvchange -ay pool/root
 sudo mount --mkdir -o ro,rescue=nologreplay,subvolid=5 /dev/pool/root /mnt/inspect
 sudo btrfs subvolume list /mnt/inspect
-sudo cat /mnt/inspect/@persist/.required
+sudo stat -c '%n %u:%g %a %s' /mnt/inspect/@persist/etc/login
 ```
 
-Check these paths relative to `/mnt/inspect`. **Don’t remove entries from
-`.required` to bypass boot checks.**
+Check these paths relative to `/mnt/inspect`. Keep the login hash private.
 
 | Path | Expected |
 | --- | --- |
-| `@persist/.required` | Every listed path exists under `@persist` as a nonempty regular file. |
+| `@persist/etc/login` | Nonempty regular file, owner `0:0`, mode `0600` |
+| `@persist/etc/machine-id` | 32 lowercase hexadecimal digits |
+| `@persist/var/lib/nixos/` | Nonempty `uid-map`, `gid-map` and `auto-subuid-map` files |
 | [All six subvolumes](storage.md#disk-layout) | Each appears in the subvolume list. An ordinary directory won’t work. |
 | `@snapshots` | Root-owned, mode `0700` |
 | `@cache` | Root-owned, mode `0755` |

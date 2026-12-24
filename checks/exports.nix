@@ -122,7 +122,7 @@ let
     assert builtins.attrNames config.fileSystems == [ "/" ];
     assert config.fileSystems."/".device == "/dev/vda1";
     assert !lib.any (mount: lib.hasPrefix "/home/" mount.where) config.systemd.mounts;
-    assert !(config.boot.initrd.systemd.services ? restore-identity);
+    assert !(config.boot.initrd.systemd.services ? check-persistence);
     builtins.seq config.system.build.toplevel.drvPath true;
 in
 assert lib.all (name: self.homeModules ? ${name}) programs;

@@ -58,6 +58,7 @@ let
     ];
     config = {
       # The rescue VM creates the pool directly on an encrypted virtual disk.
+      system.switch.enable = lib.mkForce true;
       disko.enableConfig = false;
       services.gvfs.enable = true;
       # Missing bind sources must be private and writable before user activation.
@@ -137,6 +138,10 @@ pkgs.testers.runNixOSTest {
       imports = [ common ];
     };
     inherit client;
+    unsafe = {
+      imports = [ client ];
+      boot.initrd.systemd.services.check-persistence.preStart = "chmod 0644 /sysroot/persist/etc/login";
+    };
     failedresume = {
       imports = [ client ];
       boot.initrd.systemd.services.systemd-hibernate-resume.serviceConfig.ExecStart = [
@@ -199,14 +204,14 @@ pkgs.testers.runNixOSTest {
         chmod 1777 /pool/${volumes."/var/tmp"}
         mkdir -p "$persist"/{etc,var/lib/sbctl/keys/db}
         echo alice:First-fixture42 | chpasswd
-        cp -p /etc/{machine-id,passwd,group,shadow,subuid,subgid} "$persist/etc/"
+        cp -p /etc/machine-id "$persist/etc/"
+        (umask 077; grep '^alice:' /etc/shadow | cut -d: -f2 > "$persist/etc/login")
         mkdir "$persist/var/lib/nixos"
         cp -p /var/lib/nixos/{uid-map,gid-map,auto-subuid-map} "$persist/var/lib/nixos/"
         echo synthetic > "$persist/var/lib/sbctl/keys/db/db.key"
         touch /pool/${volumes."/var/tmp"}/seed /pool/${volumes."/var/log"}/seed
         touch /pool/${volumes."/var/cache"}/seed /pool/${volumes."/nix"}/marker
         install -d -o alice -g users -m 700 "$persist/home/alice"
-        printf '%s\n' etc/{machine-id,passwd,group,shadow,subuid,subgid} var/lib/nixos/{uid-map,gid-map,auto-subuid-map} > "$persist/.required"
         cd "$persist/home/alice"
         runuser -u alice -- unshare --map-auto --map-root-user sh -ec '
           umask 077
@@ -225,7 +230,6 @@ pkgs.testers.runNixOSTest {
       def check_accounts(current: QemuMachine, password: str) -> None:
           current.succeed(
               "grep -q '^root:!:' /etc/shadow",
-              "grep -q '^root:!:' /persist/etc/shadow",
               f"echo {password} | pamtester login alice authenticate acct_mgmt",
               f"echo {password} | runuser -u alice -- sudo -k -S test -r /etc/shadow",
           )
@@ -233,7 +237,7 @@ pkgs.testers.runNixOSTest {
       def boot_from(previous: QemuMachine, current: QemuMachine, marker: str) -> None:
           previous.shutdown()
           if previous is rescue:
-              for broken in (wrong, missing, failedresume):
+              for broken in (wrong, missing, unsafe, failedresume):
                   shutil.copyfile(rescue.state_dir / "empty0.qcow2", broken.state_dir / "empty0.qcow2")
           (previous.state_dir / "empty0.qcow2").rename(current.state_dir / "empty0.qcow2")
           current.start()
@@ -382,22 +386,10 @@ pkgs.testers.runNixOSTest {
         ' sh {personal}
       """)
       original_system = client.succeed("readlink -f /run/booted-system")
-      key = "var/lib/systemd/credential.secret"
-      client.succeed(f"""
-        set -eu
-        rm -f /{key}
-        systemd-creds setup
-        sha256sum < /{key} > /persist/home/alice/Projects/secret.sha256
-      """)
-      client.wait_until_succeeds(f"cmp /{key} /persist/{key} && grep -Fx {key} /persist/.required", timeout=30)
-      client.succeed(f"rm /{key}", "echo 'watcher:x:12345:' >> /etc/group")
-      client.wait_until_succeeds("grep -Fx 'watcher:x:12345:' /persist/etc/group", timeout=30)
-      client.succeed(f"sha256sum -c /persist/home/alice/Projects/secret.sha256 < /persist/{key}")
       client.succeed("runuser -u alice -- touch /home/alice/.local/share/opencode/session-marker /home/alice/.local/state/opencode/history-marker")
-      # passwd must save synchronously, even without the account watcher.
-      client.succeed("systemctl stop save-accounts.path save-accounts.service")
       client.succeed("printf 'First-fixture42\\nSecond-fixture73\\nSecond-fixture73\\n' | runuser -u alice -- passwd")
-      client.succeed("cmp /etc/shadow /persist/etc/shadow")
+      client.succeed("grep '^alice:' /etc/shadow | cut -d: -f2 | cmp - /persist/etc/login")
+      client.succeed("/run/current-system/bin/switch-to-configuration test >&2")
       check_accounts(client, "Second-fixture73")
       client.succeed("echo registration > /var/lib/test-service/state")
       client.succeed("""
@@ -500,25 +492,31 @@ pkgs.testers.runNixOSTest {
           current.succeed("grep -qx registration /var/lib/test-service/state")
           current.fail("echo First-fixture42 | pamtester login alice authenticate")
           current.fail("echo First-fixture42 | runuser -u alice -- sudo -k -S id -u")
-          current.succeed(f"sha256sum -c /persist/home/alice/Projects/secret.sha256 < /{key}")
           current.succeed("grep synthetic /var/lib/sbctl/keys/db/db.key")
           current.succeed("test -f /home/alice/.local/share/opencode/session-marker && test -f /home/alice/.local/state/opencode/history-marker")
+      client.succeed("mount --bind /persist/etc /persist/etc; mount -o remount,bind,ro /persist/etc")
+      error = client.fail("printf 'Second-fixture73\\nThird-fixture63\\nThird-fixture63\\n' | runuser -u alice -- passwd 2>&1")
+      assert "The live password changed, but saving it failed" in error, error
+      client.succeed("umount /persist/etc", "echo Third-fixture63 | pamtester login alice authenticate")
+      client.shutdown()
+      client.start()
+      client.wait_for_unit("multi-user.target")
+      check_accounts(client, "Second-fixture73")
       client.succeed("""
         set -eu
-        systemctl stop save-accounts.path save-accounts.service
         seed=var/lib/systemd/random-seed
-        grep -Fx "$seed" /persist/.required
         test "$(stat -c %u:%g:%a /$seed)" = 0:0:600
         before=$(sha256sum < /$seed)
         systemctl stop systemd-random-seed.service
         test -s /$seed
         test "$(sha256sum < /$seed)" != "$before"
         cmp /$seed /persist/$seed
-        rm /persist/etc/shadow
+        rm /persist/etc/login
       """)
       client.shutdown()
       for broken, reason in (
-          (client, "Missing persistent etc/shadow"),
+          (client, "Missing persistent etc/login"),
+          (unsafe, "Unsafe login permissions"),
           (wrong, "Expected @cache at /sysroot/var/cache"),
           (missing, "Expected @cache at /sysroot/var/cache"),
           (failedresume, "Dependency failed for /sysroot[.]"),

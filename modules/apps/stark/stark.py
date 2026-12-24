@@ -380,14 +380,10 @@ def display_path(path: str) -> str:
     return path if path.isprintable() else repr(path)
 
 
-def inspect_root(include_saved: bool) -> None:
+def inspect_root() -> None:
     """List ephemeral root files outside /home and /tmp."""
-    state = data.system_state(POLICY)["state"]
-    paths = set(root_files())
-    if not include_saved:
-        for path in state["requiredMutable"] + state["optionalMutable"]:
-            paths.discard("/" + path)
-    for path in sorted(paths):
+    data.system_state(POLICY)
+    for path in sorted(root_files()):
         print(display_path(path))
 
 
@@ -399,12 +395,7 @@ def persistence_entries(system: data.SystemState) -> Iterator[tuple[str, Path]]:
     for name in system["sshHostKeys"]:
         yield "SSH host key", Path(name)
         yield "SSH host key", Path(name + ".pub")
-    state = system["state"]
-    for key in ("requiredMutable", "optionalMutable", "requiredPersistent", "optionalPersistent"):
-        for name in state[key]:
-            yield key, Path(name)
-    for name in (".required", ".lock"):
-        yield "metadata", Path(name)
+    yield "login hash", Path(system["loginFile"]).relative_to("/persist")
     user = data.home_state(data.policy_text(POLICY / "home-state.json"))
     yield "Trash", Path(f".Trash-{user.home.stat().st_uid}")
     for path, kind in user.durable.items():
@@ -416,7 +407,7 @@ def inspect_persistence() -> None:
     for path, volume in system["mounts"].items():
         print(f"{volume}\t{path}")
     for kind, path in persistence_entries(system):
-        base = data.PERSIST if kind in ("metadata", "SSH host key", "Trash") else Path("/")
+        base = data.PERSIST if kind in ("login hash", "SSH host key", "Trash") else Path("/")
         print(f"{kind}\t{base / path}")
 
 
@@ -513,7 +504,6 @@ def command_parser() -> argparse.ArgumentParser:
         "persist", help="Show mounts, persistent paths and SSH host keys"
     ).set_defaults(run=inspect_persistence)
     files = views.add_parser("root", help=inspect_root.__doc__)
-    files.add_argument("--include-saved", action="store_true")
     files.set_defaults(run=inspect_root)
 
     listings = commands.add_parser("list", help="List system generations or Tack pins")

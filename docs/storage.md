@@ -15,7 +15,7 @@ These six Btrfs subvolumes stay on disk:
 
 | Mount | Subvolume | Contents |
 | --- | --- | --- |
-| `/persist` | `@persist` | Personal folders, Trash, accounts, machine ID, keys and declared service and app data |
+| `/persist` | `@persist` | Personal folders, Trash, login hash, ID allocations, machine ID, keys and declared service and app data |
 | `/nix` | `@nix` | Nix store and system generations |
 | `/var/tmp` | `@tmp` | [Temporary work](#choose-a-work-directory) |
 | `/var/log` | `@log` | [Logs from previous boots](maintenance.md#read-previous-logs) |
@@ -26,6 +26,11 @@ Keep the login home at `/home/<user>` with mode `0700`. If startup stops
 on a mount, ownership or missing file check, [inspect the drive from USB](recovery.md#inspect-from-a-live-usb).
 
 ## What survives a reboot
+
+NixOS recreates accounts and groups from your configuration using the ID
+allocations in `/var/lib/nixos`. Declare group membership in Nix. Use
+[`passwd`](configuration.md#installation-identity) to change the login
+password. Its hash is stored in `/persist/etc/login`, readable only by root.
 
 Keep personal folders such as `Downloads` and `Projects` at their default
 locations. They survive along with `~/.ssh`, declared app data and `~/.cache`.
@@ -102,8 +107,7 @@ Copy files you need from temporary filesystems to a folder such as `~/Documents`
 | `stark inspect home --filter clears` | Files that reset on reboot. Run as your user. |
 | `stark inspect home --filter persistent` | Verified personal folders, app data and caches. |
 | `stark inspect root` | Regular files on `/`, including boot-generated files. Check `/home`, `/tmp` and other mounts separately. |
-| `stark inspect root --include-saved` | Also show mutable files Stark saves, such as `/etc/passwd`. |
-| `stark inspect persist` | Required mounts, accounts, keys, metadata and declared service and home paths. |
+| `stark inspect persist` | Required mounts, login hash path, keys and declared service and home paths. |
 | `stark inspect stale` | Unclaimed data under `/persist`. **Unclaimed doesn’t mean safe to delete.** |
 
 Use `findmnt -T PATH` to investigate a mount mismatch.

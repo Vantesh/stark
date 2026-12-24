@@ -32,27 +32,18 @@ def policy(tmp_path, monkeypatch):
         "files": ["/etc/example"],
         "initrd": ["/etc/example"],
         "sshHostKeys": ["etc/ssh/custom"],
-        "state": {
-            "requiredMutable": ["etc/shadow", "etc/passwd"],
-            "optionalMutable": ["etc/subuid"],
-            "requiredPersistent": [],
-            "optionalPersistent": [],
-        },
+        "loginFile": "/persist/etc/login",
     }
     (tmp_path / "system-state.json").write_text(json.dumps(system))
     return tmp_path
 
 
 @pytest.mark.usefixtures("policy")
-@pytest.mark.parametrize(
-    ("args", "expected"),
-    [([], ["/etc/new file"]), (["--include-saved"], ["/etc/new file", "/etc/passwd"])],
-)
-def test_storage_excludes_file_mounts(args, expected, capsys):
+def test_storage_excludes_file_mounts(capsys):
     dev = Path("/").stat().st_dev
     files = f"{dev} /etc/passwd\0{dev} /etc/new file\0{dev + 1} /etc/machine-id\0"
     with patch("subprocess.check_output", side_effect=[b"tmpfs\n", files.encode()]) as output:
-        stark.dispatch(["inspect", "root", *args])
+        stark.dispatch(["inspect", "root"])
     mount, scan = output.call_args_list
     assert Path(mount.args[0][0]) == Path("/run/current-system/sw/bin/findmnt")
     assert scan.args[0][:2] == ["/run/wrappers/bin/sudo", Path("/run/current-system/sw/bin/find")]
@@ -60,7 +51,7 @@ def test_storage_excludes_file_mounts(args, expected, capsys):
     for path in ("/home", "/tmp"):
         index = scan.args[0].index(path)
         assert scan.args[0][index - 1 : index + 3] == ["-path", path, "-prune", "-o"]
-    assert capsys.readouterr().out.splitlines() == expected
+    assert capsys.readouterr().out.splitlines() == ["/etc/new file", "/etc/passwd"]
 
 
 @pytest.mark.usefixtures("policy")
@@ -444,10 +435,9 @@ def test_persistence_includes_system_and_home_files(home, capsys):
         f"Trash\t/persist/.Trash-{home.stat().st_uid}",
         "initrd file\t/etc/example",
         "directory\t/var/lib/app",
-        "metadata\t/persist/.required",
+        "login hash\t/persist/etc/login",
         "SSH host key\t/persist/etc/ssh/custom",
         "SSH host key\t/persist/etc/ssh/custom.pub",
-        "requiredMutable\t/etc/shadow",
         f"home file\t{home}/.data/history",
         f"home directory\t{home}/.config/editor",
     } <= set(capsys.readouterr().out.splitlines())
@@ -460,10 +450,7 @@ def test_stale_tracks_active_policy(home, monkeypatch, capsys):
     monkeypatch.setattr(os, "geteuid", lambda: 0)
     manifest = policy / "system-state.json"
     for name in (
-        ".lock",
-        ".required",
-        "etc/shadow",
-        "etc/subuid",
+        "etc/login",
         "etc/example",
         "etc/ssh/custom",
         "etc/ssh/custom.pub",

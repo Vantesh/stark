@@ -15,7 +15,9 @@ let
     dataHome
     stateHome
   ];
-  loginHome = config.users.users.${user}.home;
+  login = config.users.users.${user};
+  loginHome = login.home;
+  uid = toString login.uid;
   cache = relative cacheHome;
   prefix = "${loginHome}/";
   personal = [
@@ -106,6 +108,7 @@ in
     ]
     ++ map (name: prefix + name) mountedDirs;
     targets.sysinit.unitConfig.RequiresMountsFor = files;
+    tmpfiles.rules = [ "d /persist/.Trash-${uid} 0700 ${user} ${login.group} -" ];
     # Preservation otherwise changes intermediate directories to 0755.
     tmpfiles.settings.preservation = lib.genAttrs ([ (dirOf dataHome) ] ++ roots) (_: {
       d = {
@@ -114,20 +117,15 @@ in
       };
     });
   };
-  boot.initrd.systemd.services.restore-identity.script = lib.mkAfter ''
-    user=${lib.escapeShellArg user}
+  boot.initrd.systemd.services.check-persistence.script = lib.mkAfter ''
     home=${lib.escapeShellArg (lib.removePrefix "/" loginHome)}
     data="persist/$home"
     cacheHome="var/cache/$home"
-    while IFS=: read -r name _ uid gid _; do
-      [[ $name == "$user" ]] && break
-    done < etc/passwd
-    [[ $name == "$user" && $uid =~ ^[1-9][0-9]*$ && $gid =~ ^[0-9]+$ ]] || fail "Missing login account"
     test -d "$data" || fail "Missing $data"
     for path in "$data" "$cacheHome" "$cacheHome/${cache}"; do
       test "$(realpath -m "$path")" = "/sysroot/$path" || fail "Unsafe $path"
       [[ ! -e $path ]] && continue
-      test -d "$path" && test "$(stat -c %u:%a "$path")" = "$uid:700" || fail "Unsafe $path"
+      test -d "$path" && test "$(stat -c %u:%a "$path")" = "${uid}:700" || fail "Unsafe $path"
     done
     # Allow traversal to private homes and Trash, not to system state.
     chmod 0700 persist/etc persist/var
@@ -140,12 +138,6 @@ in
       done
       [[ ! -L $data/$path && ( ! -e $data/$path || -d $data/$path ) ]] || fail "Unsafe $data/$path"
     done
-    # System tmpfiles expands %U to root, not the restored login UID.
-    trash="/sysroot/persist/.Trash-$uid"
-    systemd-tmpfiles --create - <<EOF
-    d $trash 0700 $uid $gid -
-    EOF
-    [[ -d $trash && ! -L $trash && $(stat -c %u:%a "$trash") == "$uid:700" ]] || fail "Unsafe $trash"
   '';
   environment.etc."stark/home-state.json".text = builtins.toJSON {
     home = loginHome;
