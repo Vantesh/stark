@@ -1,4 +1,7 @@
-{ pins, ... }:
+{ pins, lib, ... }:
+let
+  networking = (import ../../modules/system/networking.nix { inherit lib; }).flake.modules.nixos;
+in
 {
   flake.modules.nixos.desktop =
     {
@@ -8,7 +11,13 @@
       ...
     }:
     {
-      imports = [ (pins.nixpkgs.outPath + "/nixos/modules/testing/test-instrumentation.nix") ];
+      imports = [
+        (pins.nixpkgs.outPath + "/nixos/modules/testing/test-instrumentation.nix")
+        networking.system
+        networking.desktopPolicy
+        (import ../../modules/system/power.nix { inherit pins; }).flake.modules.nixos.desktopPolicy
+        (import ../../modules/system/secrets.nix { inherit pins; }).flake.modules.nixos.secrets
+      ];
       # Disable the test harness's passwordless root.
       users.users.root.hashedPasswordFile = null;
       assertions = [

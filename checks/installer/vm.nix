@@ -11,13 +11,13 @@ let
   # Populate the offline guest store with the target's build dependencies.
   target = pins.nixpkgs.lib.nixosSystem {
     system = "x86_64-linux";
+    specialArgs.install = true;
     modules = [
       (import ../../profiles/storage.nix { inherit pins; }).flake.modules.nixos.storage
       (import ../../modules/system/boot.nix { inherit pins; }).flake.modules.nixos.system
-      (import ../../modules/system/networking.nix { inherit lib; }).flake.modules.nixos.system
       (import ../../modules/system/nix.nix).flake.modules.nixos.system
       (import ../../modules/system/sudo.nix).flake.modules.nixos.system
-      (import ./guest.nix { inherit pins; }).flake.modules.nixos.desktop
+      (import ./guest.nix { inherit pins lib; }).flake.modules.nixos.desktop
       pins.home-manager.nixosModules.home-manager
       (import ../../modules/system/preservation.nix { inherit pins; }).flake.modules.nixos.system
       { options.stark.user = lib.mkOption { default = "alice"; }; }
@@ -52,6 +52,7 @@ let
     fileset = lib.fileset.unions [
       ../../.tack
       ../../flake.nix
+      ./guest.nix
       (lib.fileset.fileFilter (file: !file.hasExt "pyc") ../../installer)
       ../../flake
       ../../profiles/storage.nix
@@ -61,6 +62,8 @@ let
       ../../modules/system/preservation.nix
       ../../modules/system/boot.nix
       ../../modules/system/networking.nix
+      ../../modules/system/power.nix
+      ../../modules/system/secrets.nix
       ../../modules/system/nix.nix
       ../../modules/system/sudo.nix
     ];
@@ -110,6 +113,7 @@ pkgs.testers.runNixOSTest {
           pins.preservation.outPath
           pins.flake-parts.outPath
           pins.lanzaboote.outPath
+          pins.nix-secrets
         ]
         ++ target.config.system.checks;
       };
@@ -141,12 +145,10 @@ pkgs.testers.runNixOSTest {
       cp -r ${source} /root/project
       cd /root/project
       chmod -R u+w .
-      cp ${./guest.nix} profiles/desktop.nix
-      echo '{ lib, ... }: {
+      echo '{
         flake.modules.nixos = {
           shell = { };
           desktopPolicy = { };
-          system = (import ../modules/system/networking.nix { inherit lib; }).flake.modules.nixos.system;
         };
         imports = [
           ../modules/home.nix
@@ -156,7 +158,7 @@ pkgs.testers.runNixOSTest {
           ../modules/system/nix.nix
           ../modules/system/sudo.nix
           ./storage.nix
-          ./desktop.nix
+          ../checks/installer/guest.nix
         ];
       }' > profiles/default.nix
       git init -b main
@@ -351,6 +353,10 @@ pkgs.testers.runNixOSTest {
           done
           test "$(findmnt -nr -M /nix -o FSROOT)" = /@nix
           test "$(findmnt -nr -M /persist -o FSROOT)" = /@persist
+          for path in ${lib.escapeShellArgs target.config.lib.stark.systemState.initrd}; do
+            test "$path" -ef "/persist$path"
+          done
+          test "$(stat -c %u:%g:%a:%s /var/lib/nix-secrets/key.txt)" = 0:0:600:0
           test "$(findmnt -nr -M /var/tmp -o FSROOT)" = /@tmp
           test "$(findmnt -nr -M /var/log -o FSROOT)" = /@log
           test "$(findmnt -nr -M /var/cache -o FSROOT)" = /@cache
