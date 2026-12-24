@@ -29,6 +29,10 @@ let
 in
 {
   desktop =
+    assert home.desktop.bindings ? "Super+F2";
+    assert home.programs.noctalia.settings.plugin_settings."levi/warp".manage_daemon;
+    assert enabled.config.systemd.services.cloudflare-warp.wantedBy == [ ];
+    assert !config.programs.nix-ld.enable;
     assert !(home.programs.noctalia.settings.brightness.enable_ddcutil or false);
     assert !(builtins.elem pkgs.ddcutil home.home.packages);
     assert monitor.programs.noctalia.settings.brightness.enable_ddcutil;

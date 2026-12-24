@@ -1,5 +1,7 @@
 {
-  flake.modules.nixos.system = {
+  flake.modules.nixos.system = { config, ... }: {
+    # Zed downloads language tools and OpenCode downloads its PTY helper.
+    programs.nix-ld.enable = (config.apps.zed or false) || (config.apps.opencode or false);
     programs.nh.enable = true;
     systemd.services.nix-gc.serviceConfig = {
       Nice = 15;

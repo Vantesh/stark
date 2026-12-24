@@ -67,12 +67,8 @@
     };
 
   flake.modules.homeManager.desktop =
-    {
-      config,
-      lib,
-      ...
-    }:
-    lib.mkIf config.programs.opencode.enable {
+    { lib, osConfig, ... }:
+    lib.mkIf (osConfig.apps.opencode or false) {
       programs.opencode.cli.theme = {
         name = "matugen";
         mode = "system";

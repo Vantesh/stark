@@ -67,6 +67,13 @@ let
       pins.preservation.nixosModules.default
       {
         system.stateVersion = "25.11";
+        apps.fastfetch = false;
+        apps.helix = false;
+        home-manager.users.${user}.programs = {
+          fastfetch.enable = true;
+          helix.enable = true;
+          opencode.enable = true;
+        };
         preservation = {
           enable = true;
           preserveAt."/state".directories = [
@@ -81,6 +88,7 @@ let
     ];
   };
   external = combined.config;
+  templates = external.home-manager.users.${user}.programs.noctalia.settings.theme.templates;
   sources = map (mount: mount.what);
   mounts = sources external.systemd.mounts;
   earlyMounts = sources external.boot.initrd.systemd.mounts;
@@ -110,6 +118,7 @@ let
     assert config.programs.hyprland.enable == graphical;
     assert config.services.displayManager.noctalia-greeter.enable == graphical;
     assert !config.hardware.i2c.enable && !config.services.smartd.enable;
+    assert !config.programs.nix-ld.enable && !config.services.cloudflare-warp.enable;
     assert builtins.attrNames config.fileSystems == [ "/" ];
     assert config.fileSystems."/".device == "/dev/vda1";
     assert !lib.any (mount: lib.hasPrefix "/home/" mount.where) config.systemd.mounts;
@@ -132,6 +141,11 @@ assert builtins.elem "/sysroot/state/var/lib/early" earlyMounts;
 assert !lib.any (lib.hasPrefix "/persist/") mounts;
 assert !lib.any (lib.hasPrefix "/sysroot/persist/") earlyMounts;
 assert external.home-manager.users.${user}.home.stateVersion == "25.11";
+assert !(templates.user ? fastfetch);
+assert !(templates.user ? avatar);
+assert !(external.home-manager.users.${user}.desktop.bindings ? "Super+F2");
+assert !(builtins.elem "helix" templates.builtin_ids);
+assert !(templates.user ? opencode);
 assert consumer true combined;
 assert hasCli optedIn;
 pkgs.linkFarm "standalone-homes" (lib.mapAttrs standalone self.homeModules)

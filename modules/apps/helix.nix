@@ -94,12 +94,8 @@ in
     };
 
   flake.modules.homeManager.desktop =
-    {
-      config,
-      lib,
-      ...
-    }:
-    lib.mkIf config.programs.helix.enable {
+    { lib, osConfig, ... }:
+    lib.mkIf osConfig.apps.helix {
       xdg.mimeApps.defaultApplications = lib.genAttrs [
         "application/json"
         "application/toml"
