@@ -12,7 +12,7 @@ storage:
           - checks/{home,storage}/**
 desktop:
   - changed-files:
-      - any-glob-to-any-file: [profiles/desktop.nix, modules/desktop/**, assets/**, 'checks/apps/{desktop,noctalia,themes}.nix']
+      - any-glob-to-any-file: [profiles/desktop.nix, modules/desktop/**, 'assets/{default.nix,workbench.svg}', 'checks/apps/{desktop,noctalia,themes}.nix']
 apps:
   - changed-files:
       - any-glob-to-any-file:
@@ -46,4 +46,4 @@ dependencies:
       - any-glob-to-any-file: [.tack/**, .github/dependabot.yml]
 documentation:
   - changed-files:
-      - any-glob-to-any-file: ['*.md', docs/**, checks/README.md, .github/*.md, .github/assets/**]
+      - any-glob-to-any-file: ['*.md', docs/**, checks/README.md, .github/*.md, assets/stark.png]

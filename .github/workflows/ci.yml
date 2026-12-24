@@ -29,7 +29,7 @@ jobs:
         shell: bash
         run: |
           if git diff --quiet "$BASE" HEAD -- ':!README.md' ':!checks/README.md' ':!docs/' \
-              ':!.github/assets/' ':(exclude,glob).github/*.md' ':!.github/workflows/' ':!.github/actionlint.yaml'; then
+              ':!assets/stark.png' ':(exclude,glob).github/*.md' ':!.github/workflows/' ':!.github/actionlint.yaml'; then
             exec nix build -L --no-link .#checks.x86_64-linux.{links,actionlint,gitleaks}
           fi
 
