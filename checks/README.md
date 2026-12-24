@@ -6,7 +6,9 @@ Run `nix flake check -L` for Python tests, Nix checks and linting.
 For installer or storage changes, run the [KVM tests](../docs/maintenance.md#checks)
 separately. They catch failures that only show up after boot.
 
-The `Checks` job runs on pull requests and pushes to `main`.
+`Checks` tests the PR head against its base and runs on pushes to `main`.
+Fast-forward `main` to the signed commit that passed CI. If the base moves,
+rebase, sign the rewritten commits and wait for fresh checks.
 
 | Changes | Local equivalent |
 | --- | --- |
