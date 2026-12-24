@@ -614,9 +614,7 @@ def main():
     if args.generate is not None:
         ui.heading("Generate host")
         directory = create_host(args.generate)
-        print(
-            f"Review {directory}/ before running nix run .#install -- --local . --host {args.generate}"
-        )
+        print(f"Review {directory}/ before running nix run . -- --local . --host {args.generate}")
         return
     ui.heading("Prerequisites")
     check_install_prerequisites()

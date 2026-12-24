@@ -20,11 +20,11 @@ writeShellApplication {
     fi
     revision="${revision}"
     if [[ -z "$revision" ]]; then
-      echo 'For a working tree, run nix run .#install -- --local .' >&2
+      echo 'For a working tree, run nix run . -- --local .' >&2
       exit 1
     fi
     if [[ ''${1-} == --generate* ]]; then
-      echo 'Generate hosts in a checkout: nix run .#install -- --local . --generate NAME' >&2
+      echo 'Generate hosts in a checkout: nix run . -- --local . --generate NAME' >&2
       exit 1
     fi
     work=$(mktemp -d)

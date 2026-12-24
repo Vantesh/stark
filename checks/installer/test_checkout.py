@@ -103,7 +103,7 @@ def test_generate_host_stops_before_installation(installer, saved_host, monkeypa
 
     monkeypatch.setattr(installer.seed, "output", generate)
     installer.main()
-    assert "nix run .#install -- --local . --host atlas" in capsys.readouterr().out
+    assert "nix run . -- --local . --host atlas" in capsys.readouterr().out
     assert output("git", "ls-files", "hosts/atlas").splitlines() == [
         "hosts/atlas/default.nix",
         "hosts/atlas/hardware.nix",
