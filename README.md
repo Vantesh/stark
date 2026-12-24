@@ -1,8 +1,5 @@
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset=".github/assets/stark-dark-animated.svg">
-    <img src=".github/assets/stark-light-animated.svg" width="240" alt="Stark">
-  </picture>
+  <img src=".github/assets/stark.png" width="360" alt="Stark — Tux with a Nix reactor beside a terminal topped by the Noctalia owl">
 </p>
 
 <p align="center">
