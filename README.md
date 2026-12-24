@@ -1,5 +1,5 @@
 <p align="center">
-  <img src=".github/assets/stark.png" width="360" alt="Stark — Tux with a Nix reactor beside a terminal topped by the Noctalia owl">
+  <img src="assets/stark.png" width="360" alt="Stark — Tux with a Nix reactor beside a terminal topped by the Noctalia owl">
 </p>
 
 <p align="center">
