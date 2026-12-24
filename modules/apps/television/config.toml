@@ -12,5 +12,4 @@ git-branch = [
   "git rebase", "git pull", "git push",
 ]
 git-log = ["git log", "git show"]
-docker-images = ["docker run"]
 git-repos = ["git clone"]

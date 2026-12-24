@@ -62,7 +62,6 @@
           stats = {
             common_subcommands = [
               "cargo"
-              "docker"
               "git"
               "gh"
               "go"

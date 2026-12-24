@@ -13,7 +13,6 @@
 
   system.stateVersion = "27.05";
   time.timeZone = "Africa/Nairobi";
-  virtualisation.docker.rootless.enable = true;
 
   nix = {
     daemonCPUSchedPolicy = "batch";
