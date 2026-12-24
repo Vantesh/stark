@@ -27,8 +27,16 @@ throughout installation. Stark needs the names `pool` and `cryptroot` free.
 
 ## Start the installer
 
+On the official NixOS minimal ISO:
+
 ```sh
-nix --extra-experimental-features 'nix-command flakes' run github:Vantesh/stark#install
+nix --experimental-features 'nix-command flakes' run github:Vantesh/stark
+```
+
+With flakes and `nix-command` enabled:
+
+```sh
+nix run github:Vantesh/stark
 ```
 
 ## Choose a host
@@ -43,10 +51,10 @@ To install from a trusted local checkout, enable flakes and use `main`.
 Commit existing changes you want to install. Only the new host is included
 without a commit.
 
-1. Run `nix run .#install -- --local . --generate friday`.
+1. Run `nix run . -- --local . --generate friday`.
 2. [Edit the host](configuration.md#hosts) in `hosts/friday/`. Run
    `git add -N PATH` for any extra files you create.
-3. Run `nix run .#install -- --local . --host friday`.
+3. Run `nix run . -- --local . --host friday`.
 
 ## Install the system
 
