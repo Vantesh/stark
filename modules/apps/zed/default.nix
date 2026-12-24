@@ -15,7 +15,7 @@ in
       inherit (config.fonts.fontconfig.defaultFonts) sansSerif monospace;
     in
     {
-      imports = [ ../nixd.nix ];
+      imports = [ ../editors/nixd.nix ];
       persist.directories = [
         "${config.xdg.configHome}/zed"
         "${config.xdg.dataHome}/zed"

@@ -77,7 +77,7 @@
         package = null;
         portalPackage = null;
         extraLuaFiles.runtime = ./runtime.lua;
-        settings.monitor = lib.mkBefore [
+        settings.monitor = [
           {
             output = "";
             mode = "preferred";
@@ -86,7 +86,7 @@
           }
         ];
         settings.runtime._var = lib.generators.mkLuaInline ''require("runtime")'';
-        extraConfig = lib.mkBefore ''
+        extraConfig = ''
           runtime.watch_layout()
             function apply_noctalia_theme()
               local path = package.searchpath("noctalia", package.path)

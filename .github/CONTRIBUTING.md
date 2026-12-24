@@ -42,12 +42,13 @@ When moving one, update its imports, fixtures, guides and active task references
 ## Add or remove an app
 
 Add standalone packages to [packages.nix](../modules/apps/packages.nix).
-Import configured [app modules](../modules/apps/) in the relevant [profile](../profiles/).
+In [modules/apps/](../modules/apps/), Stark registers top-level `.nix` files
+and directories with a `default.nix`. Keep helpers inside a subdirectory.
 Keep firewall rules, persistent paths and shortcuts with the feature that needs them.
 Split out `home.nix` only for settings usable in plain Home Manager.
 
 For a [per-host switch](../profiles/apps.nix), define `flake.modules.homeManager.NAME`
-and add `NAME = ../modules/apps/NAME.nix;` to the profile’s `apps` set.
+and list `"NAME"` in the relevant [profile](../profiles/).
 This enables the app by default.
 
 Before removing an optional module, [disable it](../docs/configuration.md#disable-an-app)

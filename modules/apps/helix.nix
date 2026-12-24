@@ -10,7 +10,7 @@ in
       ...
     }:
     {
-      imports = [ ./nixd.nix ];
+      imports = [ ./editors/nixd.nix ];
       persist.directories = [ "${config.xdg.configHome}/helix" ];
       home.sessionVariables = {
         EDITOR = editor;
@@ -115,7 +115,7 @@ in
       programs = {
         kitty.keybindings."kitty_mod+alt+h" =
           "launch --type=overlay --cwd=current --stdin-source=@screen_scrollback ${editor}";
-        noctalia.settings.theme.templates.builtin_ids = lib.mkBefore [ "helix" ];
+        noctalia.settings.theme.templates.builtin_ids = [ "helix" ];
         helix = {
           settings.theme = "glass";
           themes.glass =

@@ -64,7 +64,7 @@ The Stark installer requires `profiles.storage`.
 
 ### Disable an app
 
-Optional apps are on by default. Find the name in the profile’s `apps` set
+Optional apps are on by default. Find the name in the profile’s app list
 and add `apps.NAME = false;` to the host’s `default.nix`. For example,
 `apps.atuin = false;` disables shell history and agent thread capture by Atuin.
 `apps.opencode = false;` disables OpenCode and its managed skills independently.

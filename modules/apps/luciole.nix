@@ -4,9 +4,10 @@ let
 in
 {
   flake.modules = {
-    nixos.desktopPolicy = {
+    nixos.desktopPolicy = { lib, ... }: {
       nix.settings = {
-        extra-substituters = [ "https://noctalia.cachix.org" ];
+        # Both caches have priority 41; try Sonora first when enabled.
+        extra-substituters = lib.mkAfter [ "https://noctalia.cachix.org" ];
         extra-trusted-public-keys = [
           "noctalia.cachix.org-1:pCOR47nnMEo5thcxNDtzWpOxNFQsBRglJzxWPp3dkU4="
         ];
@@ -39,7 +40,7 @@ in
           "${config.xdg.stateHome}/luciole"
           "${config.xdg.dataHome}/gvfs-metadata"
         ];
-        programs.noctalia.settings.theme.templates.builtin_ids = lib.mkAfter [ "luciole" ];
+        programs.noctalia.settings.theme.templates.builtin_ids = [ "luciole" ];
         desktop.bindings."Super+E" = {
           command = "luciole";
           description = "Open file manager";

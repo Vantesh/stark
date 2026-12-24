@@ -52,7 +52,7 @@ in
         primary
         secondary
       ];
-      bind = lib.mkAfter [
+      bind = [
         {
           _args = [
             "SUPER + F12"

@@ -7,8 +7,8 @@
   Neither the directory nor the required files may be symlinks.
 - For shared settings, edit a [profile](configuration.md#profiles). Shell changes
   also affect desktops.
-- For one feature, edit its module. [Import new apps](../.github/CONTRIBUTING.md#add-or-remove-an-app)
-  explicitly from the profile that uses them.
+- For one feature, edit its module. [List optional apps](../.github/CONTRIBUTING.md#add-or-remove-an-app)
+  in the profile that offers them.
 - Keep machine policy out of [public modules](reuse.md). Test them with an
   existing account and without Stark storage.
 
