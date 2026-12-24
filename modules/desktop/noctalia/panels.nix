@@ -80,18 +80,6 @@
             ];
         };
 
-        dock = {
-          background_opacity = 0.85;
-          cross_axis_padding = 10;
-          icon_size = 35;
-          layer = "overlay";
-          main_axis_padding = 10;
-          margin_edge = 7;
-          reserve_space = false;
-          show_dots = true;
-          smart_auto_hide = true;
-        };
-
         notification = {
           background_opacity = 0.85;
           follow_focused_output = true;

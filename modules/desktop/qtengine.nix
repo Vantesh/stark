@@ -19,7 +19,7 @@
       xdg.configFile."qtengine/config.json".text = builtins.toJSON {
         theme = {
           colorScheme = "${config.xdg.dataHome}/color-schemes/noctalia.colors";
-          iconTheme = "Colloid-Dark";
+          iconTheme = config.gtk.iconTheme.name;
           style = "Darkly";
           font = {
             family = builtins.head sansSerif;
