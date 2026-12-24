@@ -1,4 +1,9 @@
-{ config, ... }:
+{
+  config,
+  lib,
+  specialArgs,
+  ...
+}:
 let
   inherit (config.networking) hostName;
   # Reserve five of GPT's 36 characters for "-luks".
@@ -12,10 +17,7 @@ let
     "noatime"
     "nodiscard"
   ];
-in
-{
-  # Fresh installs supply the target; /dev/null cannot stand in for a disk.
-  disko.devices = {
+  layout = {
     nodev."/" = {
       fsType = "tmpfs";
       mountOptions = [
@@ -108,4 +110,7 @@ in
       };
     };
   };
+in
+{
+  disko.devices = lib.recursiveUpdate layout (specialArgs.installDevices or { });
 }

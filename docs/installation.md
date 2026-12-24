@@ -10,6 +10,8 @@
 
 - An x86-64 machine with UEFI, internet access and a [NixOS installer USB](https://nixos.org/download/).
 - A standalone drive with at least 52 GiB plus [swap](storage.md#swap-and-hibernation).
+  This includes a 5 GiB EFI partition and 47 GiB for the system and installation
+  headroom. Builds can need more space when binary caches are unavailable.
   Decide whether you need hibernation before installing; rebuilds don’t resize swap.
 - Use [Stark’s disk layout](storage.md#disk-layout). For custom mounts,
   follow the [manual installation notes](configuration.md#profiles).

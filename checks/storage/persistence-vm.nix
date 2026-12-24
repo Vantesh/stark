@@ -32,7 +32,11 @@ let
   swap = "/dev/pool/swap";
   direnv = lib.getExe pkgs.direnv;
   git = lib.getExe pkgs.git;
-  layout = import ../../modules/system/storage/disk.nix { config.networking.hostName = "client"; };
+  layout = import ../../modules/system/storage/disk.nix {
+    inherit lib;
+    specialArgs = { };
+    config.networking.hostName = "client";
+  };
   inherit (layout.disko.devices.lvm_vg.pool.lvs.root.content) subvolumes;
   volumes = lib.mapAttrs' (name: v: lib.nameValuePair v.mountpoint name) subvolumes;
   fs = path: name: {
