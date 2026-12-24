@@ -24,8 +24,10 @@ If reinstalling, leave the encrypted drive locked.
 Don’t select a member of an array, LVM group or ZFS pool, even if the
 other drives are disconnected. Visible Btrfs filesystems must be single-device.
 
-Disconnect unrelated drives before installing. Keep the drive connected
-throughout installation. Stark needs the names `pool` and `cryptroot` free.
+Disconnect unrelated drives and ZFS volumes before installing. Disko can
+disable swap on unrelated ZFS volumes, so Stark refuses to run with any
+present. Keep the selected drive connected and the names `pool` and
+`cryptroot` free throughout installation.
 
 ## Start the installer
 

@@ -261,6 +261,7 @@ pkgs.testers.runNixOSTest {
     p.expect(pexpect.EOF)
     p.close()
     assert p.exitstatus == 0
+    assert not Path("/dev/other/root").exists()
     growth = shutil.disk_usage("/nix/store").used - live_used
     assert growth < 512 * 1024**2, f"Live store grew by {growth // 1024**2} MiB"
     assert subprocess.check_output(["sha256sum", keep]) == before

@@ -20,6 +20,13 @@ let
   checkPartition = p: checkDevice p.device "part disk" p.label;
   checkMapper = checkDevice "/dev/mapper/cryptroot" "crypt part disk" partitions.luks.label;
   checkLV = name: checkDevice "/dev/pool/${name}" "lvm crypt part disk" partitions.luks.label;
+  # Disko mounts with an unqualified vgchange -ay. Limit its scan to our PV.
+  lvmConfig = host.pkgs.writeTextDir "lvm.conf" ''
+    devices {
+      use_devicesfile = 0
+      global_filter = [ "a|^/dev/mapper/cryptroot$|", "r|.*|" ]
+    }
+  '';
   installation = host.extendModules {
     specialArgs.install = true;
     specialArgs.installDevices = {
@@ -36,6 +43,7 @@ let
         };
       };
       lvm_vg.pool = {
+        preMountHook = "export LVM_SYSTEM_DIR=${lvmConfig}";
         preCreateHook = checkMapper + ''
           groups=$(vgs --noheadings -o vg_name)
           if grep -Eq '^[[:space:]]*pool[[:space:]]*$' <<< "$groups"; then
@@ -64,6 +72,12 @@ let
   guarded = host.pkgs.writeShellScript "stark-disko" ''
     set -eu
     unset IN_DISKO_TEST
+    # Disko attempts swapoff on every zvol before wiping the selected disk.
+    for zvol in /sys/block/zd[0-9]*; do
+      test -e "$zvol" || continue
+      echo "Disconnect ZFS volumes before installing." >&2
+      exit 1
+    done
     ${checkDisk}
     exec ${lib.getExe destroyFormatMount} "$@" 8<&0 </dev/null
   '';
