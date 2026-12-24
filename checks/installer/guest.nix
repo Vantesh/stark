@@ -18,8 +18,12 @@
         }
       ];
       boot = {
-        # Resume from the configured swap device across separate QEMU processes.
-        kernelParams = [ "efi=noruntime" ];
+        kernelParams = [
+          # Resume from the configured swap device across separate QEMU processes.
+          "efi=noruntime"
+          # A new QEMU process resets the KVM scheduler clock, stalling CPU accounting.
+          "no-kvmclock"
+        ];
         consoleLogLevel = lib.mkForce 7;
         loader.timeout = 0;
         initrd = {
