@@ -6,10 +6,11 @@
 let
   host = mkTestHost "atlas" [ ({ profiles, ... }: { imports = [ profiles.agents ]; }) ];
   enabled = host.config.home-manager.users.alice;
-  disabled = (withoutApp "opencode").home-manager.users.alice;
+  withoutOpencode = withoutApp "opencode";
+  disabled = withoutOpencode.home-manager.users.alice;
 in
 assert host.config.programs.nix-ld.enable;
-assert (withoutApp "opencode").programs.nix-ld.enable;
+assert withoutOpencode.programs.nix-ld.enable;
 assert !disabled.programs.opencode.enable;
 assert disabled.programs.opencode.skills == { };
 assert !(disabled.xdg.configFile ? "opencode/AGENTS.md");
