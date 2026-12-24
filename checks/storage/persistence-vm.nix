@@ -55,6 +55,7 @@ let
       pins.disko.nixosModules.disko
       ../../modules/system/storage/disk.nix
       pins.preservation.nixosModules.default
+      { options.boot.lanzaboote.pkiBundle = lib.mkOption { default = "/var/lib/sbctl"; }; }
       ../../modules/system/storage/persistence.nix
       pins.home-manager.nixosModules.home-manager
       ../../modules/system/storage/snapshots.nix

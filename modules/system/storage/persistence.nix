@@ -74,7 +74,7 @@ in
           }
           # Enrolled keys must survive restoration before signing is enabled.
           {
-            directory = "/var/lib/sbctl";
+            directory = config.boot.lanzaboote.pkiBundle;
             mode = "0700";
           }
           {
