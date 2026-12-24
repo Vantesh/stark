@@ -51,10 +51,7 @@ let
   ];
   enabled = mkTestHost "atlas" [
     desktop
-    {
-      virtualisation.docker.rootless.enable = true;
-      services.cloudflare-warp.enable = true;
-    }
+    { services.cloudflare-warp.enable = true; }
   ];
   inherit (host) config;
   home = config.home-manager.users.alice;
