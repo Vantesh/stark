@@ -14,6 +14,7 @@ let
     modules = [
       (import ../../profiles/storage.nix { inherit pins; }).flake.modules.nixos.storage
       (import ../../modules/system/boot.nix { inherit pins; }).flake.modules.nixos.system
+      (import ../../modules/system/networking.nix { inherit lib; }).flake.modules.nixos.system
       (import ../../modules/system/nix.nix).flake.modules.nixos.system
       (import ../../modules/system/sudo.nix).flake.modules.nixos.system
       (import ./guest.nix { inherit pins; }).flake.modules.nixos.desktop
@@ -59,6 +60,7 @@ let
       ../../modules/system/homeState.nix
       ../../modules/system/preservation.nix
       ../../modules/system/boot.nix
+      ../../modules/system/networking.nix
       ../../modules/system/nix.nix
       ../../modules/system/sudo.nix
     ];
@@ -140,10 +142,11 @@ pkgs.testers.runNixOSTest {
       cd /root/project
       chmod -R u+w .
       cp ${./guest.nix} profiles/desktop.nix
-      echo '{
+      echo '{ lib, ... }: {
         flake.modules.nixos = {
           shell = { };
           desktopPolicy = { };
+          system = (import ../modules/system/networking.nix { inherit lib; }).flake.modules.nixos.system;
         };
         imports = [
           ../modules/home.nix
@@ -287,6 +290,9 @@ pkgs.testers.runNixOSTest {
       }
       check_mount nix nix 755
       check_mount persist persist 700
+      test -d persist/etc/NetworkManager/system-connections
+      test "$(stat -c %u:%g:%a persist/etc)" = 0:0:700
+      test "$(stat -c %u:%g:%a persist/etc/login)" = 0:0:600
       check_mount var/tmp tmp 1777
       check_mount var/log log 755
       check_mount var/cache cache 755

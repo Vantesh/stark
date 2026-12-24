@@ -102,8 +102,13 @@ def seed(root: Path, user: str, checkout: Path, account_maps: list[str]):
     hashed = login_hash(sys.stdin.read())
     copy_state(root, persist, account_maps)
     etc = persist / "etc"
-    etc.mkdir(mode=0o700)
+    # Activation can already have created NetworkManager's persistent state.
+    etc.mkdir(mode=0o700, exist_ok=True)
+    require(not etc.is_symlink(), f"Unsafe directory: {etc}")
+    os.chown(etc, 0, 0)
+    etc.chmod(0o700)
     mid = root / "etc/machine-id"
+    require(mid.resolve() == mid and (not mid.exists() or mid.is_file()), f"Unsafe source: {mid}")
     machine_id = (
         mid.read_text().strip() if mid.exists() and mid.stat().st_size else uuid.uuid4().hex
     )
@@ -154,6 +159,6 @@ if __name__ == "__main__":
     except subprocess.CalledProcessError as error:
         raise SystemExit(f"{error.cmd[0]} failed (exit {error.returncode})") from None
     except OSError as error:
-        raise SystemExit(f"Account setup: {error.strerror}") from None
+        raise SystemExit(f"Account setup: {error}") from None
     except ValueError:
         raise SystemExit("Invalid account, mount or persistence data.") from None
