@@ -553,13 +553,13 @@ def install_system(target: Path, plan: Plan, nix_config: str):
             "--no-channel-copy",
             "--no-root-password",
         )
-
-
-def seed_system(target: Path, plan: Plan, source: Path, hashed: str):
     profile = Path("/nix/var/nix/profiles/system")
     chroot = ["sudo", "chroot", target]
     if seed.output(*chroot, profile / "sw/bin/readlink", "-f", profile) != plan["system"]:
         raise ValueError("Installed system profile differs from the plan.")
+
+
+def seed_system(target: Path, plan: Plan, source: Path, hashed: str):
     run(
         "sudo",
         sys.executable,

@@ -122,6 +122,18 @@ def confirm(installer, tmp_path, monkeypatch, probe_output):
     return confirm
 
 
+def test_profile_mismatch_stops_before_checkout_and_seeding(installer, confirm, probe_output):
+    installer.confirm_target = Mock(return_value="$y$j9T$salt$hash")
+    installer.prepare_storage = Mock()
+    installer.deliver_checkout = Mock()
+    installer.seed_system = Mock()
+    probe_output.side_effect = ["/nix/store/other"]
+    with pytest.raises(ValueError, match="profile differs"):
+        confirm(system="/nix/store/system")
+    installer.deliver_checkout.assert_not_called()
+    installer.seed_system.assert_not_called()
+
+
 @pytest.mark.parametrize(
     "changes,message",
     [

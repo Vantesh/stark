@@ -81,9 +81,11 @@ def test_storage_requires_selected_pool(installer, tmp_path, monkeypatch, probe_
         prepare(mounts, chains)
 
 
-def test_recipe_install_and_build_scratch_use_target(installer, tmp_path):
+def test_recipe_install_and_build_scratch_use_target(installer, tmp_path, probe_output):
     installer.run = Mock()
-    installer.install_system(tmp_path, {"derivation": "/nix/store/system.drv"}, "NIX_CONFIG=")
+    plan = {"derivation": "/nix/store/system.drv", "system": "/nix/store/system"}
+    probe_output.return_value = plan["system"]
+    installer.install_system(tmp_path, plan, "NIX_CONFIG=")
     copy = next(call.args for call in installer.run.call_args_list if "copy" in call.args)
     build = next(call.args for call in installer.run.call_args_list if "nixos-install" in call.args)
     assert copy[copy.index("--to") + 1] == tmp_path
@@ -92,12 +94,3 @@ def test_recipe_install_and_build_scratch_use_target(installer, tmp_path):
     assert f"TMPDIR={tmp_path}/nix" in build
     config = next(arg for arg in build if str(arg).startswith("NIX_CONFIG="))
     assert f"build-dir = {tmp_path}/nix" in config.splitlines()
-
-
-def test_install_mismatch_stops_before_seeding(installer, probe_output, tmp_path):
-    plan = {"system": "/nix/store/system"}
-    probe_output.return_value = "/nix/store/other"
-    installer.run = Mock()
-    with pytest.raises(ValueError, match="profile differs"):
-        installer.seed_system(tmp_path, plan, tmp_path, "$y$j9T$salt$hash")
-    installer.run.assert_not_called()
