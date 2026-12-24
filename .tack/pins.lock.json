@@ -87,9 +87,9 @@
     "type": "github",
     "owner": "nix-community",
     "repo": "home-manager",
-    "rev": "1292bd7ad19090ec8257dbbc5ad5eda19e065f0a",
-    "narHash": "sha256-DVhh6FBWhNCP/NzgtHKktI8FXm163JDjpX1DCwShFcg=",
-    "lastModified": 1797815796,
+    "rev": "46141248e1f027240150fe3c140c25ec66523efa",
+    "narHash": "sha256-jG8yArUAT/y+3AZhlIkb5jQvKiLwk5zS7Osvq5U5FvY=",
+    "lastModified": 1798081427,
     "public": true
   },
   "lanzaboote": {
@@ -105,11 +105,11 @@
   },
   "lez-x86_64": {
     "type": "fixed",
-    "url": "https://github.com/fxrdhan/lez/releases/download/v0.31.0/lez_x86_64-unknown-linux-musl.tar.gz",
-    "sha256": "sha256-3QyOZbpY+yeM4LHd2urodK2KLPdznkdRiYJtWfSMrPU=",
+    "url": "https://github.com/fxrdhan/lez/releases/download/v0.32.0/lez_x86_64-unknown-linux-musl.tar.gz",
+    "sha256": "sha256-0DGXUVgh0Ko0ImddApoDOIuV9QrNFghySgBdgrDVtxg=",
     "unpack": "file",
-    "tag": "v0.31.0",
-    "version": "0.31.0"
+    "tag": "v0.32.0",
+    "version": "0.32.0"
   },
   "libfprint": {
     "type": "gitlab",
@@ -124,33 +124,33 @@
     "type": "github",
     "owner": "noctalia-dev",
     "repo": "luciole",
-    "rev": "0005e9057087d3924fe3b6f061bb8d81057f8e19",
-    "narHash": "sha256-OrLo4gV0JF9kNYSeZpy0Vk8KW3YjuUJMsdZsdd/wTZQ=",
-    "lastModified": 1797257131,
+    "rev": "36ce1a3913c47397f4da41cc68fe0b720d3ade15",
+    "narHash": "sha256-gYDbi+9Ljy+xsvdeybLBd1XZ0yYAG3+ZpbOVKqJK5lQ=",
+    "lastModified": 1797938808,
     "public": true,
-    "tag": "v1.2.0",
-    "version": "1.2.0"
+    "tag": "v1.3.0",
+    "version": "1.3.0"
   },
   "matt-skills": {
     "type": "github",
     "owner": "mattpocock",
     "repo": "skills",
-    "rev": "6634aff3416b6cd9cc6ac825ab68349096ff35eb",
-    "narHash": "sha256-4hKYMz0//J5qbnQK8kNRJ5Vf/4oVByDMbnRZwazRuGM=",
-    "lastModified": 1797670499,
+    "rev": "688f28b1fffc493a91d0d92f4a41ec1a8a853194",
+    "narHash": "sha256-UxnLdzz4tYBNmHkEO561veiUpxpR4iMlgHQL5dLLuTw=",
+    "lastModified": 1798036231,
     "archive": {
-      "hash": "sha256-x/dbd3WEzsrBTj48kRsR5VQSbaz0c+6Q/o1uQVvzBmI=",
-      "outHash": "sha256-PYz6nrFLRU5CsFl58UNLxko0yOrP3wxEqyFKjTrfsPk="
+      "hash": "sha256-K0DeB7A4XG7KB5I502DXeHs/b7R6DkzfxTYxsgZdvEo=",
+      "outHash": "sha256-EkRU68ASrfQgz2P13CxmmKwiOJ37hnPOlsEPxVhiXbM="
     },
     "public": true
   },
   "mise": {
     "type": "fixed",
-    "url": "https://github.com/jdx/mise/releases/download/v2026.12.14/mise-v2026.12.14-linux-x64-musl.tar.gz",
-    "sha256": "sha256-qjzxOtcLF9ZqIkvmTwDIxlUWPWxze9/6uX5SRo+uL2w=",
+    "url": "https://github.com/jdx/mise/releases/download/v2026.12.16/mise-v2026.12.16-linux-x64-musl.tar.gz",
+    "sha256": "sha256-oZUUs+gT1TUqU5k3Lc+7Eo0wQUKUkfLXQwkSU+8feA4=",
     "unpack": "file",
-    "tag": "v2026.12.14",
-    "version": "2026.12.14"
+    "tag": "v2026.12.16",
+    "version": "2026.12.16"
   },
   "modern-glass": {
     "type": "github",
@@ -178,24 +178,24 @@
     "type": "github",
     "owner": "unnamed-systems",
     "repo": "nix-secrets",
-    "rev": "7f59b79da8cba39b8b61d0e96d222ad1d721924d",
-    "narHash": "sha256-SNC/EQEOoc4WZL8T+H1Gam3t5uKOcoFQZtNUN6p5hNQ=",
-    "lastModified": 1797669279,
+    "rev": "e8e02651dff7cf8579bdfcb6d1fccd7692b84948",
+    "narHash": "sha256-kYRS/WYy1womMe8i/w/CkCmxIq+8RnGkAzi4WAnzSTM=",
+    "lastModified": 1797969474,
     "archive": {
-      "hash": "sha256-MsT/2VPBF6YaR/Ztt4xiv65d4iafgDIvxm+v+vxX0kc=",
-      "outHash": "sha256-hdLU0BdFwHrakrUbuPc+/++bN0hTU3GvybLDYCBlZfc="
+      "hash": "sha256-ARtqkipTgTWac65tfF0eN97kj83Chm4dxA/E9qd6eNw=",
+      "outHash": "sha256-JLlYYHeIEn3qv3zM20TSgUk0Qry5UdBHjDXkaJsbLYM="
     },
     "public": true,
-    "tag": "v0.13.0",
-    "version": "0.13.0"
+    "tag": "v0.13.1",
+    "version": "0.13.1"
   },
   "nixos-hardware": {
     "type": "github",
     "owner": "NixOS",
     "repo": "nixos-hardware",
-    "rev": "30df15cf202a5afb53eb10139ae6b8dc7ab2c920",
-    "narHash": "sha256-9IrIkP24q8lL2Qz/8d5hYRzlhDS9XdkPXGpvbwTc368=",
-    "lastModified": 1797081500,
+    "rev": "aad6797258890a23f1199530403b552d09c75ac6",
+    "narHash": "sha256-xjuiIqhOLyxfK163UxnnctDbedzKKRkDQzD9FY74Fig=",
+    "lastModified": 1797933450,
     "public": true
   },
   "nixpkgs": {
@@ -209,12 +209,12 @@
     "type": "github",
     "owner": "noctalia-dev",
     "repo": "community-templates",
-    "rev": "a86865816f37812fd2838dea73a7b859d2b34832",
-    "narHash": "sha256-Wc5LnxAbM6Mk4tmAsotbnnuJ9JsXchkyF72T8AVvNaY=",
-    "lastModified": 1797540955,
+    "rev": "e970db1e591d8ca730630600f3f413ee31a71613",
+    "narHash": "sha256-+P79NUvOAN9T7pXuA99O/iEuQws1EYXD272ySTQuhlU=",
+    "lastModified": 1798087268,
     "archive": {
-      "hash": "sha256-nrJ3UOWY1sYc8E176jkSAtM9sxGI3957O2vYw0DWmXM=",
-      "outHash": "sha256-uGtXtJ2BaK6OKMMxW5PzC6F+1wWMgJDvhu9ZLnPXK8w="
+      "hash": "sha256-oP6BPagzQmh/FSraERd+7Iz6wGvtx8ke1RSSzopaUOk=",
+      "outHash": "sha256-SnX9bEiENd2YkuH6AIkLs+YOx6hRACMiTYauJVMVWAQ="
     },
     "public": true
   },
