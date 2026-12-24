@@ -1,7 +1,9 @@
 {
   flake.modules.homeManager.shell = { pkgs, ... }: {
-    home.packages = [ pkgs.nixfmt ];
-    programs.fd.enable = true;
-    programs.ripgrep.enable = true;
+    home.packages = [
+      pkgs.fd
+      pkgs.nixfmt
+      pkgs.ripgrep
+    ];
   };
 }
