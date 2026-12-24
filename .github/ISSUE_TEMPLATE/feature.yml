@@ -1,6 +1,5 @@
 name: Feature request
 description: Suggest a change to Stark.
-labels: [enhancement]
 body:
   - type: textarea
     id: problem

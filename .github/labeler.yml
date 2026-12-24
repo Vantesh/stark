@@ -1,5 +1,13 @@
-changed-files-labels-limit: 3
-
+system:
+  - changed-files:
+      - any-glob-to-any-file:
+          - flake.nix
+          - flake/{hosts,exports}.nix
+          - profiles/{default,system,personal}.nix
+          - hosts/*/*.nix
+          - modules/*.nix
+          - modules/system/!(homeState|preservation|backups|secrets|sudo|ssh).nix
+          - checks/exports.nix
 installer:
   - changed-files:
       - any-glob-to-any-file: [installer/**, checks/installer/**]
@@ -7,43 +15,46 @@ storage:
   - changed-files:
       - any-glob-to-any-file:
           - flake/keep.nix
+          - hosts/*/persist.json
           - profiles/storage.nix
           - modules/system/{storage/**,homeState.nix,preservation.nix,backups.nix}
           - checks/{home,storage}/**
+security:
+  - changed-files:
+      - any-glob-to-any-file: [secrets/**, 'modules/system/{secrets,sudo,ssh}.nix']
 desktop:
   - changed-files:
       - any-glob-to-any-file: [profiles/desktop.nix, modules/desktop/**, 'assets/{default.nix,workbench.svg}', 'checks/apps/{desktop,noctalia,themes}.nix']
 apps:
   - changed-files:
       - any-glob-to-any-file:
-          - profiles/{shell,apps}.nix
+          - profiles/{shell,apps,agents}.nix
+          - modules/agents/**
+          - checks/agents/**
           - modules/apps/!(stark)/**
           - modules/apps/*.nix
           - checks/apps/!(desktop|noctalia|themes).nix
-agents:
-  - changed-files:
-      - any-glob-to-any-file: [profiles/agents.nix, modules/agents/**, checks/agents/**]
-cli:
+stark:
   - changed-files:
       - any-glob-to-any-file: [modules/apps/stark/**, checks/stark/**]
-hosts:
-  - changed-files:
-      - any-glob-to-any-file: [hosts/**, flake/hosts.nix]
-nix:
+tooling:
   - changed-files:
       - any-glob-to-any-file:
-          - flake.nix
-          - flake/{exports,dev}.nix
-          - profiles/{default,system,personal}.nix
-          - modules/*.nix
-          - modules/system/!(homeState|preservation|backups).nix
-          - checks/{default,exports}.nix
-ci:
+          - .github/workflows/**
+          - .github/{actionlint.yaml,labeler.yml}
+          - .githooks/**
+          - .envrc
+          - .gitignore
+          - .gitattributes
+          - pyproject.toml
+          - flake/dev.nix
+  # Registering a feature check alongside its tests doesn't change the harness.
   - changed-files:
-      - any-glob-to-any-file: [.github/workflows/**, '.github/{actionlint.yaml,labeler.yml}', .githooks/**, pyproject.toml]
+      - any-glob-to-all-files: [checks/default.nix]
 dependencies:
   - changed-files:
-      - any-glob-to-any-file: [.tack/**, .github/dependabot.yml]
-documentation:
+      - any-glob-to-any-file: [.tack/**, .github/dependabot.yml, hosts/*/fingerprint.nix, '**/*.{patch,diff}']
+docs:
   - changed-files:
-      - any-glob-to-any-file: ['*.md', docs/**, checks/README.md, .github/*.md, assets/stark.png]
+      - any-glob-to-all-files:
+          - '{*.md,docs/**,checks/README.md,.github/*.md,.github/ISSUE_TEMPLATE/**,.github/**/*.{svg,png},assets/stark.png,LICENSE}'

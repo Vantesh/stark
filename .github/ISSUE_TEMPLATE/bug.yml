@@ -1,6 +1,5 @@
 name: Bug report
 description: Report a problem with Stark.
-labels: [bug]
 body:
   - type: markdown
     attributes:

@@ -102,3 +102,5 @@ to explain why and list checks run or skipped. Report vulnerabilities
 [privately](SECURITY.md).
 
 On a new repository, create the area labels listed in [labeler.yml](labeler.yml).
+Label tests by the area they cover. Reserve `tooling` for shared test
+infrastructure and development tools. Use `docs` for documentation-only PRs.
