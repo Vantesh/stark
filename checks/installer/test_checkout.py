@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import shlex
 import subprocess
 from pathlib import Path
@@ -108,7 +109,9 @@ def test_generate_host_stops_before_installation(installer, saved_host, monkeypa
         "hosts/atlas/default.nix",
         "hosts/atlas/hardware.nix",
     ]
-    assert 'stark.user = "sam-dev";' in Path("hosts/atlas/default.nix").read_text()
+    config = Path("hosts/atlas/default.nix").read_text()
+    assert 'stark.user = "sam-dev";' in config
+    assert re.search(r'stark.diskId = "[0-9a-f]{16}";', config)
 
 
 def test_checkout_uses_main_plus_new_host_and_never_overwrites(

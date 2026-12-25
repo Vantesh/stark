@@ -1,6 +1,6 @@
 { pins, lib, ... }:
 let
-  networking = (import ../../modules/system/networking.nix { inherit lib; }).flake.modules.nixos;
+  networking = (import ../../profiles/system/networking.nix { inherit lib; }).flake.modules.nixos;
 in
 {
   flake.modules.nixos.desktop =
@@ -15,9 +15,11 @@ in
         (pins.nixpkgs.outPath + "/nixos/modules/testing/test-instrumentation.nix")
         networking.system
         networking.desktopPolicy
-        (import ../../modules/system/power.nix { inherit pins; }).flake.modules.nixos.desktopPolicy
-        (import ../../modules/system/secrets.nix { inherit pins; }).flake.modules.nixos.secrets
+        (import ../../profiles/system/power.nix { inherit pins; }).flake.modules.nixos.desktopPolicy
+        (import ../../profiles/system/secrets.nix { inherit pins; }).flake.modules.nixos.secrets
       ];
+      # The offline guest must reuse the prebuilt initrd, including its partition labels.
+      stark.diskId = lib.mkForce "0123456789abcdef";
       # Disable the test harness's passwordless root.
       users.users.root.hashedPasswordFile = null;
       assertions = [

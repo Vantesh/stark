@@ -21,10 +21,14 @@ let
       ++ modules
     );
   disableApps = { options, ... }: { apps = lib.mapAttrs (_: _: false) options.apps; };
-  minimal = mkTestHost "minimal" [ ({ profiles, ... }: { imports = [ profiles.storage ]; }) ];
+  storage = { profiles, ... }: {
+    imports = [ profiles.storage ];
+    stark.diskId = "0123456789abcdef";
+  };
+  minimal = mkTestHost "minimal" [ storage ];
   desktop = { profiles, ... }: {
     imports = [
-      profiles.storage
+      storage
       profiles.desktop
       profiles.agents
       (import ../profiles/apps.nix {

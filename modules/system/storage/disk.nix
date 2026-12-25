@@ -5,13 +5,7 @@
   ...
 }:
 let
-  inherit (config.networking) hostName;
-  # Reserve five of GPT's 36 characters for "-luks".
-  hostLabel =
-    if builtins.stringLength hostName <= 31 then
-      hostName
-    else
-      builtins.substring 0 31 (builtins.hashString "sha256" hostName);
+  label = config.stark.diskId;
   mountOptions = [
     "compress=zstd"
     "noatime"
@@ -33,7 +27,7 @@ let
         type = "gpt";
         partitions = {
           ESP = {
-            label = "${hostLabel}-ESP";
+            label = "${label}-ESP";
             size = "5G";
             type = "EF00";
             content = {
@@ -44,7 +38,7 @@ let
             };
           };
           luks = {
-            label = "${hostLabel}-luks";
+            label = "${label}-luks";
             size = "100%";
             content = {
               type = "luks";
@@ -112,5 +106,10 @@ let
   };
 in
 {
-  disko.devices = lib.recursiveUpdate layout (specialArgs.installDevices or { });
+  options.stark.diskId = lib.mkOption {
+    # Leave five of GPT's 36 characters for "-luks".
+    type = lib.types.strMatching "[a-z0-9][a-z0-9-]{0,30}";
+    description = "Permanent identifier for this disk's GPT partition labels.";
+  };
+  config.disko.devices = lib.recursiveUpdate layout (specialArgs.installDevices or { });
 }

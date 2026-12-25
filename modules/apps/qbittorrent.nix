@@ -2,7 +2,7 @@
   flake.modules.homeManager.qbittorrent =
     { config, pkgs, ... }:
     let
-      inherit (import ../desktop/hyprland/floating.nix) size;
+      inherit (import ../../profiles/desktop/hyprland/floating.nix) size;
       class = "^(org\\.qbittorrent\\.qBittorrent)$";
     in
     {

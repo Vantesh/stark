@@ -6,7 +6,7 @@
       imports = [
         pins.disko.nixosModules.disko
         ../modules/system/storage/disk.nix
-        ../modules/system/storage/persistence.nix
+        ../profiles/system/storage/persistence.nix
         ../modules/system/storage/snapshots.nix
       ];
 

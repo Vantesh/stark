@@ -1,5 +1,5 @@
 let
-  inherit (import ../desktop/hyprland/floating.nix) centeredFloat;
+  inherit (import ../../profiles/desktop/hyprland/floating.nix) centeredFloat;
 in
 {
   flake.modules.nixos.desktop = { config, ... }: {

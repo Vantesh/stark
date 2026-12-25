@@ -14,12 +14,12 @@ let
     specialArgs.install = true;
     modules = [
       (import ../../profiles/storage.nix { inherit pins; }).flake.modules.nixos.storage
-      (import ../../modules/system/boot.nix { inherit pins; }).flake.modules.nixos.system
-      (import ../../modules/system/nix.nix).flake.modules.nixos.system
-      (import ../../modules/system/sudo.nix).flake.modules.nixos.system
+      (import ../../profiles/system/boot.nix { inherit pins; }).flake.modules.nixos.system
+      (import ../../profiles/system/nix.nix).flake.modules.nixos.system
+      (import ../../profiles/system/sudo.nix).flake.modules.nixos.system
       (import ./guest.nix { inherit pins lib; }).flake.modules.nixos.desktop
       pins.home-manager.nixosModules.home-manager
-      (import ../../modules/system/preservation.nix { inherit pins; }).flake.modules.nixos.system
+      (import ../../profiles/system/preservation.nix { inherit pins; }).flake.modules.nixos.system
       { options.stark.user = lib.mkOption { default = "alice"; }; }
       (pins.nixpkgs.outPath + "/nixos/modules/profiles/qemu-guest.nix")
       {
@@ -33,7 +33,7 @@ let
             useGlobalPkgs = true;
             useUserPackages = true;
             sharedModules = [
-              (import ../../modules/system/homeState.nix).flake.modules.homeManager.home
+              (import ../../profiles/system/homeState.nix).flake.modules.homeManager.home
               { home.stateVersion = lib.trivial.release; }
             ];
           };
@@ -57,15 +57,16 @@ let
       ../../flake
       ../../profiles/storage.nix
       ../../modules/home.nix
+      ../../profiles/system/storage
       ../../modules/system/storage
-      ../../modules/system/homeState.nix
-      ../../modules/system/preservation.nix
-      ../../modules/system/boot.nix
-      ../../modules/system/networking.nix
-      ../../modules/system/power.nix
-      ../../modules/system/secrets.nix
-      ../../modules/system/nix.nix
-      ../../modules/system/sudo.nix
+      ../../profiles/system/homeState.nix
+      ../../profiles/system/preservation.nix
+      ../../profiles/system/boot.nix
+      ../../profiles/system/networking.nix
+      ../../profiles/system/power.nix
+      ../../profiles/system/secrets.nix
+      ../../profiles/system/nix.nix
+      ../../profiles/system/sudo.nix
     ];
   };
   guest.virtualisation = {
@@ -152,11 +153,11 @@ pkgs.testers.runNixOSTest {
         };
         imports = [
           ../modules/home.nix
-          ../modules/system/boot.nix
-          ../modules/system/homeState.nix
-          ../modules/system/preservation.nix
-          ../modules/system/nix.nix
-          ../modules/system/sudo.nix
+          ../profiles/system/boot.nix
+          ../profiles/system/homeState.nix
+          ../profiles/system/preservation.nix
+          ../profiles/system/nix.nix
+          ../profiles/system/sudo.nix
           ./storage.nix
           ../checks/installer/guest.nix
         ];

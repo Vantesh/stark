@@ -5,7 +5,7 @@ let
   uid = 1001;
   common = {
     imports = [
-      (import ../../modules/system/sudo.nix).flake.modules.nixos.system
+      (import ../../profiles/system/sudo.nix).flake.modules.nixos.system
       { options.stark.user = lib.mkOption { default = "alice"; }; }
     ];
     virtualisation = {
@@ -35,9 +35,9 @@ let
   layout = import ../../modules/system/storage/disk.nix {
     inherit lib;
     specialArgs = { };
-    config.networking.hostName = "client";
+    config.stark.diskId = "0123456789abcdef";
   };
-  inherit (layout.disko.devices.lvm_vg.pool.lvs.root.content) subvolumes;
+  inherit (layout.config.disko.devices.lvm_vg.pool.lvs.root.content) subvolumes;
   volumes = lib.mapAttrs' (name: v: lib.nameValuePair v.mountpoint name) subvolumes;
   fs = path: name: {
     inherit device;
@@ -56,15 +56,16 @@ let
       ../../modules/system/storage/disk.nix
       pins.preservation.nixosModules.default
       { options.boot.lanzaboote.pkiBundle = lib.mkOption { default = "/var/lib/sbctl"; }; }
-      ../../modules/system/storage/persistence.nix
+      ../../profiles/system/storage/persistence.nix
       pins.home-manager.nixosModules.home-manager
       ../../modules/system/storage/snapshots.nix
-      (import ../../modules/system/logging.nix).flake.modules.nixos.system
+      (import ../../profiles/system/logging.nix).flake.modules.nixos.system
     ];
     config = {
       # The rescue VM creates the pool directly on an encrypted virtual disk.
       system.switch.enable = lib.mkForce true;
       disko.enableConfig = false;
+      stark.diskId = "0123456789abcdef";
       services.gvfs.enable = true;
       # Missing bind sources must be private and writable before user activation.
       systemd.services.home-manager-alice.preStart = ''
@@ -78,8 +79,8 @@ let
         useUserPackages = true;
         users.alice = {
           imports = [
-            (import ../../modules/system/homeState.nix).flake.modules.homeManager.home
-            (import ../../modules/desktop/default.nix).flake.modules.homeManager.desktop
+            (import ../../profiles/system/homeState.nix).flake.modules.homeManager.home
+            (import ../../profiles/desktop/default.nix).flake.modules.homeManager.desktop
             (import ../../modules/apps/bash.nix).flake.modules.homeManager.shell
             (import ../../modules/apps/less.nix).flake.modules.homeManager.shell
             (import ../../modules/apps/direnv.nix).flake.modules.homeManager.shell

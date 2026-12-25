@@ -11,6 +11,7 @@
     profiles.agents
   ];
 
+  stark.diskId = "jarvis";
   system.stateVersion = "27.05";
   time.timeZone = "Africa/Nairobi";
 

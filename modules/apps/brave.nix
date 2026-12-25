@@ -61,7 +61,7 @@
       ...
     }:
     let
-      inherit (import ../desktop/hyprland/floating.nix) centeredFloat;
+      inherit (import ../../profiles/desktop/hyprland/floating.nix) centeredFloat;
       exact = values: "^(${lib.concatMapStringsSep "|" lib.escapeRegex values})$";
       class = exact [
         "brave"

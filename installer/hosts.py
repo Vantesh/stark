@@ -3,6 +3,7 @@
 import json
 import os
 import re
+import secrets
 from pathlib import Path
 
 from installer import seed
@@ -85,6 +86,7 @@ def create_host(host: str):
     profiles.desktop
   ];
   stark.user = "{user}";
+  stark.diskId = "{secrets.token_hex(8)}";
   system.stateVersion = "{release}";
 }}
 """

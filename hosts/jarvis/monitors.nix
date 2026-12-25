@@ -9,7 +9,7 @@ let
 in
 {
   home-manager.users.${config.stark.user}.imports = [
-    (import ../../modules/desktop/hyprland/dualDisplay.nix {
+    (import ../../profiles/desktop/hyprland/dualDisplay.nix {
       primary = {
         output = "DP-1";
         position = "auto-left";

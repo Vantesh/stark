@@ -14,6 +14,7 @@ let
       ({ profiles, ... }: {
         imports = [ profiles.shell ];
         stark.user = "bob";
+        networking.hostName = lib.mkForce "renamed";
       })
     ];
   };
@@ -52,6 +53,10 @@ assert
     ".local/state"
   ];
 assert (policy shell.config).home == "/home/bob";
+assert shell.config.fileSystems."/boot".device == minimal.config.fileSystems."/boot".device;
+assert
+  shell.config.boot.initrd.luks.devices.cryptroot.device
+  == minimal.config.boot.initrd.luks.devices.cryptroot.device;
 assert session.XDG_PROJECTS_DIR == "/persist/home/bob/Projects";
 assert session.NH_OS_FLAKE == "/persist/home/bob/Projects/stark";
 assert lib.any (
