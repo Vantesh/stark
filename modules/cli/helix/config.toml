@@ -1,0 +1,37 @@
+[editor]
+bufferline = "multiple"
+color-modes = true
+completion-replace = true
+completion-timeout = 100
+completion-trigger-len = 1
+file-picker.hidden = false
+popup-border = "all"
+cursor-shape.insert = "bar"
+indent-guides.render = true
+inline-diagnostics.cursor-line = "warning"
+
+[editor.statusline]
+left = [
+  "mode", "separator", "file-base-name", "file-modification-indicator",
+  "read-only-indicator", "spacer", "version-control", "spacer",
+  "diagnostics", "spinner",
+]
+right = []
+separator = ""
+
+[editor.statusline.mode]
+normal = "  NORMAL"
+insert = "  INSERT"
+select = "󰒉  SELECT"
+
+[keys.normal]
+C-n = "file_explorer"
+tab = "goto_next_buffer"
+S-tab = "goto_previous_buffer"
+space.x = ":buffer-close"
+
+[keys.normal."+"]
+g = ":sh git status --short --branch"
+d = ":sh git diff --stat HEAD"
+w = ":toggle soft-wrap.enable"
+i = ":toggle lsp.display-inlay-hints"
