@@ -1,0 +1,40 @@
+{
+  "logo": {
+    "color": { "1": "{{colors.primary.default.hex}}", "2": "{{colors.secondary.default.hex}}" },
+    "padding": { "top": 1, "right": 1 }
+  },
+  "display": {
+    "size": { "ndigits": 1 },
+    "separator": "│ \u001b7                              │\u001b8",
+    "bar": {
+      "width": 9,
+      "border": { "left": "\uee00", "leftElapsed": "\uee03", "right": "\uee02", "rightElapsed": "\uee05" },
+      "char": { "total": "\uee01", "elapsed": "\uee04" },
+      "color": { "elapsed": "{{colors.primary.default.hex}}", "total": "{{colors.secondary.default.hex}}" }
+    },
+    "percent": { "type": ["bar", "bar-monochrome"] },
+    "color": { "keys": "{{colors.primary.default.hex}}", "separator": "{{colors.secondary.default.hex}}" }
+  },
+  "modules": [
+    { "type": "custom", "format": "{#{{colors.primary.default.hex}}}╭─────────────╮{#{{colors.secondary.default.hex}}}╭───────────────────────────────╮{#}" },
+    { "type": "localip",  "key": "│ 󰩟  IP       │", "format": "{ipv4}", "defaultRouteOnly": true, "showPrefixLen": false },
+    { "type": "uptime",   "key": "│ 󰥔  Uptime   │", "format": "{?days}{days}d, {?}{hours} hrs, {minutes} mins" },
+    { "type": "disk",     "key": "│   OS Age   │", "format": "{days} days", "folders": "/nix" },
+    { "type": "custom",   "key": "│             │", "format": " " },
+    { "type": "os",       "key": "│ {icon}  OS       │", "format": "{id<12}{?version-id} {#2}[v{version-id}{?codename} {codename}{?}]{#}{?}" },
+    { "type": "kernel",   "key": "│   Kernel   │", "format": "{sysname<12} {#2}[v{release}]{#}" },
+    { "type": "wm",       "key": "│   Desktop  │", "format": "{pretty-name<12}{?version} {#2}[v{version}]{#}{?}" },
+    { "type": "terminal", "key": "│   Terminal │", "format": "{pretty-name<12}{?version} {#2}[v{version}]{#}{?}" },
+    { "type": "shell",    "key": "│   Shell    │", "format": "{pretty-name<12}{?version} {#2}[v{version}]{#}{?}" },
+    { "type": "packages", "key": "│ 󰏖  Packages │", "format": "{nix-user} / {nix-system}  {#2}[user / system]{#}" },
+    { "type": "custom",   "key": "│             │", "format": " " },
+    { "type": "host",     "key": "│ 󰌢  Machine  │", "format": "{name}" },
+    { "type": "cpu",      "key": "│   CPU      │", "format": "{name}" },
+    { "type": "gpu",      "key": "│ 󰢮  GPU      │", "format": "{name<16} {#2}[{type}]{#}" },
+    { "type": "custom",   "key": "│             │", "format": " " },
+    { "type": "memory",   "key": "│   Memory   │", "format": "{percentage-bar} {used}/{total}" },
+    { "type": "swap",     "key": "│ 󰓡  Swap     │", "format": "{percentage-bar} {used}/{total}" },
+    { "type": "disk",     "key": "│ 󰋊  Disk     │", "format": "{size-percentage-bar} {size-used}/{size-total}", "folders": "/nix" },
+    { "type": "custom", "format": "{#{{colors.primary.default.hex}}}╰─────────────╯{#{{colors.secondary.default.hex}}}╰───────────────────────────────╯{#}" }
+  ]
+}
