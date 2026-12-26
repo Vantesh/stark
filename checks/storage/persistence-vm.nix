@@ -4,9 +4,19 @@ let
   inherit (pkgs) lib;
   uid = 1001;
   common = {
+    documentation.doc.enable = false;
     imports = [
-      (import ../../profiles/system/sudo.nix).flake.modules.nixos.system
-      { options.stark.user = lib.mkOption { default = "alice"; }; }
+      ../../modules/system/user.nix
+      ../../modules/system/sudo.nix
+      {
+        _module.args.identity = lib.mkDefault {
+          login = "alice";
+          name = "Alice Test";
+          email = "alice@example.org";
+          githubLogin = "alice-test";
+          inherit uid;
+        };
+      }
     ];
     virtualisation = {
       diskImage = null;
@@ -15,10 +25,6 @@ let
     };
     # Disable test-instrumentation's passwordless root, including on the seed VM.
     users.users.root.hashedPasswordFile = null;
-    users.users.alice = {
-      isNormalUser = true;
-      inherit uid;
-    };
     boot.supportedFilesystems = [ "btrfs" ];
     environment.systemPackages = with pkgs; [
       cryptsetup
@@ -56,12 +62,14 @@ let
       ../../modules/system/storage/disk.nix
       pins.preservation.nixosModules.default
       { options.boot.lanzaboote.pkiBundle = lib.mkOption { default = "/var/lib/sbctl"; }; }
-      ../../profiles/system/storage/persistence.nix
-      pins.home-manager.nixosModules.home-manager
+      ../../modules/system/storage/persistence.nix
+      ../../modules/system/home-manager.nix
+      ../../modules/cli/direnv.nix
       ../../modules/system/storage/snapshots.nix
-      (import ../../profiles/system/logging.nix).flake.modules.nixos.system
+      ../../modules/system/logging.nix
     ];
     config = {
+      system.stateVersion = lib.trivial.release;
       # The rescue VM creates the pool directly on an encrypted virtual disk.
       system.switch.enable = lib.mkForce true;
       disko.enableConfig = false;
@@ -74,32 +82,24 @@ let
       '';
       # Only take snapshots after the test has written its fixtures.
       systemd.timers.stark-snapshots.wantedBy = lib.mkForce [ ];
-      home-manager = {
-        useGlobalPkgs = true;
-        useUserPackages = true;
-        users.alice = {
-          imports = [
-            (import ../../profiles/system/homeState.nix).flake.modules.homeManager.home
-            (import ../../profiles/desktop/default.nix).flake.modules.homeManager.desktop
-            (import ../../modules/apps/bash.nix).flake.modules.homeManager.shell
-            (import ../../modules/apps/less.nix).flake.modules.homeManager.shell
-            (import ../../modules/apps/direnv.nix).flake.modules.homeManager.shell
-            (import ../../modules/apps/git).flake.modules.homeManager.home
-            (import ../../modules/apps/fish { inherit pins; }).flake.modules.homeManager.shell
-            (import ../../modules/agents/opencode { inherit pins; }).flake.modules.homeManager.opencode
-          ];
-          xdg.enable = true;
-          home = {
-            stateVersion = lib.trivial.release;
-            file.".config/demo/generated".text = "managed";
-            file.".cache/demo/index".text = "generated";
-          };
-          persist.directories = [
-            "/home/alice/.local/share/demo"
-            "/home/alice/.local/state/stark"
-          ];
-        };
+      home-manager.users.alice.home.file = {
+        ".config/demo/generated".text = "managed";
+        ".cache/demo/index".text = "generated";
       };
+      preservation.preserveAt."/persist".users.alice.directories = [
+        {
+          directory = ".local/share/demo";
+          mode = "0700";
+        }
+        {
+          directory = ".local/state/demo";
+          mode = "0700";
+        }
+        {
+          directory = ".local/state/stark";
+          mode = "0700";
+        }
+      ];
       preservation.preserveAt."/persist".directories = [
         { directory = "/var/lib/test-service"; }
       ];
@@ -108,6 +108,8 @@ let
         resumeDevice = swap;
         initrd = {
           services.lvm.enable = true;
+          # Let emergency.target log its diagnostic before the test driver stops the VM.
+          systemd.services.panic-on-fail.enable = false;
           systemd.contents."/etc/testkey".text = "fixture";
           luks.devices.cryptroot = {
             device = "/dev/vda";
@@ -139,11 +141,24 @@ let
 in
 pkgs.testers.runNixOSTest {
   name = "persistence-tmpfs";
+  node.specialArgs = { inherit pins; };
   nodes = {
     rescue = {
       imports = [ common ];
+      _module.args.identity = {
+        login = "former";
+        inherit uid;
+      };
     };
-    inherit client;
+    client = {
+      imports = [ client ];
+      preservation.preserveAt."/persist".users.alice.directories = [
+        {
+          directory = ".config/removed";
+          mode = "0700";
+        }
+      ];
+    };
     unsafe = {
       imports = [ client ];
       boot.initrd.systemd.services.check-persistence.preStart = "chmod 0644 /sysroot/persist/etc/login";
@@ -170,7 +185,7 @@ pkgs.testers.runNixOSTest {
     rebuilt = {
       imports = [
         client
-        (import ../../flake/keep.nix ./keep)
+        (import ../../modules/system/storage/keep.nix ./keep)
       ];
       users.users.alice.homeMode = "0700";
     };
@@ -178,9 +193,9 @@ pkgs.testers.runNixOSTest {
   testScript =
     { nodes, ... }:
     let
-      stark = import ../../modules/apps/stark/package.nix {
+      stark = import ../../modules/cli/stark/package.nix {
         inherit pkgs;
-        inherit (nodes.client.home-manager.users.alice.lib.stark) checkout;
+        checkout = "${nodes.client.home-manager.users.alice.xdg.userDirs.projects}/stark";
       };
       policy =
         pkgs.writeText "rebuilt-policy.json"
@@ -209,17 +224,17 @@ pkgs.testers.runNixOSTest {
         chmod 0700 "$persist" /pool/${volumes."/.snapshots"}
         chmod 1777 /pool/${volumes."/var/tmp"}
         mkdir -p "$persist"/{etc,var/lib/sbctl/keys/db}
-        echo alice:First-fixture42 | chpasswd
+        echo former:First-fixture42 | chpasswd
         cp -p /etc/machine-id "$persist/etc/"
-        (umask 077; grep '^alice:' /etc/shadow | cut -d: -f2 > "$persist/etc/login")
+        (umask 077; grep '^former:' /etc/shadow | cut -d: -f2 > "$persist/etc/login")
         mkdir "$persist/var/lib/nixos"
         cp -p /var/lib/nixos/{uid-map,gid-map,auto-subuid-map} "$persist/var/lib/nixos/"
         echo synthetic > "$persist/var/lib/sbctl/keys/db/db.key"
         touch /pool/${volumes."/var/tmp"}/seed /pool/${volumes."/var/log"}/seed
         touch /pool/${volumes."/var/cache"}/seed /pool/${volumes."/nix"}/marker
-        install -d -o alice -g users -m 700 "$persist/home/alice"
+        install -d -o former -g users -m 700 "$persist/home/alice"
         cd "$persist/home/alice"
-        runuser -u alice -- unshare --map-auto --map-root-user sh -ec '
+        runuser -u former -- unshare --map-auto --map-root-user sh -ec '
           umask 077
           mkdir Projects
           echo layer > Projects/container-layer
@@ -232,7 +247,7 @@ pkgs.testers.runNixOSTest {
       """)
       machine_id = rescue.succeed("cat /etc/machine-id")
       ranges = "grep '^alice:' /etc/subuid /etc/subgid"
-      original_ranges = rescue.succeed(ranges)
+      original_ranges = rescue.succeed("grep '^former:' /etc/subuid /etc/subgid").replace("former:", "alice:")
       def check_accounts(current: QemuMachine, password: str) -> None:
           current.succeed(
               "grep -q '^root:!:' /etc/shadow",
@@ -293,7 +308,6 @@ pkgs.testers.runNixOSTest {
               test "$(stat -c %u:%g /persist/home/alice/Projects/container-layer)" = 42:42
               grep -qx layer /persist/home/alice/Projects/container-layer
             '
-            runuser -u alice -- test -x /home/alice/.config/opencode/skills/task-management/tasks
             test -f /var/tmp/{marker}
             test -f /var/log/{marker}
             test "$(stat -c %u:%g:%a /var/cache)" = 0:0:755
@@ -311,6 +325,7 @@ pkgs.testers.runNixOSTest {
 
       boot_from(rescue, client, "seed")
       check_accounts(client, "First-fixture42")
+      client.succeed("runuser -u alice -- touch /home/alice/.config/removed/before-removal")
       # A tiny flake supplies the proposed policy; rebuilt mounts it on the next boot.
       client.succeed("""
         cd /home/alice
@@ -357,20 +372,16 @@ pkgs.testers.runNixOSTest {
         cd /home/alice
         runuser -u alice -- sh -ec '
           umask 077
-          ${git} config --global user.name Alice
-          ${git} config --global user.email alice@example.org
           echo loose > note
           mkdir .local/bin "New folder"
           . .config/user-dirs.dirs
           echo discarded > "$XDG_DOWNLOAD_DIR/discard"
           mv --no-copy "$XDG_DOWNLOAD_DIR/discard" "$XDG_PROJECTS_DIR/discard"
           ${pkgs.glib.bin}/bin/gio trash "$XDG_PROJECTS_DIR/discard"
-          for app in bash less; do
-            history=.local/state/$app/history
-            echo old > "$history"
-            echo command > "$history.new"
-            mv "$history.new" "$history"
-          done
+          history=.local/state/demo/history
+          echo old > "$history"
+          echo command > "$history.new"
+          mv "$history.new" "$history"
           cd "$XDG_PROJECTS_DIR"
           mkdir trusted denied
           echo "export TRUSTED=yes" > trusted/.envrc
@@ -382,9 +393,6 @@ pkgs.testers.runNixOSTest {
           ${direnv} deny denied
           cp trusted/.envrc denied/
           cd "$HOME"
-          echo value > .config/fish/new
-          mv .config/fish/new .config/fish/fish_variables
-          echo history > .local/share/fish/fish_history
           for dir do
             mkdir -p "$dir"
             echo durable > "$dir/keep"
@@ -392,7 +400,6 @@ pkgs.testers.runNixOSTest {
         ' sh {personal}
       """)
       original_system = client.succeed("readlink -f /run/booted-system")
-      client.succeed("runuser -u alice -- touch /home/alice/.local/share/opencode/session-marker /home/alice/.local/state/opencode/history-marker")
       client.succeed("printf 'First-fixture42\\nSecond-fixture73\\nSecond-fixture73\\n' | runuser -u alice -- passwd")
       client.succeed("grep '^alice:' /etc/shadow | cut -d: -f2 | cmp - /persist/etc/login")
       client.succeed("/run/current-system/bin/switch-to-configuration test >&2")
@@ -412,7 +419,7 @@ pkgs.testers.runNixOSTest {
         test ! -e auto/persist.*/home/alice/.cache
         grep -Fx discarded auto/persist.*/.Trash-${toString uid}/files/discard
         grep -Fx durable auto/persist.*/home/alice/.local/share/demo/keep
-        grep -Fx command auto/persist.*/home/alice/.local/state/bash/history
+        grep -Fx command auto/persist.*/home/alice/.local/state/demo/history
         test ! -e auto/persist.*/home/alice/note
         echo newer > /persist/home/alice/Projects/project
         rm /var/lib/test-service/state
@@ -432,6 +439,15 @@ pkgs.testers.runNixOSTest {
           previous.succeed(f"runuser -u alice -- systemd-cat echo stark-journal-{marker}", "journalctl --sync")
           boot_from(previous, current, marker)
           check_accounts(current, "Second-fixture73")
+          if current is rebuilt:
+              current.succeed("""
+                set -eu
+                test ! -e /home/alice/.config/removed/before-removal
+                test -f /persist/home/alice/.config/removed/before-removal
+                ${stark}/bin/stark inspect stale | grep -Fx home/alice/.config/removed
+              """)
+          else:
+              current.succeed("test -f /home/alice/.config/removed/before-removal")
           current.succeed(f"""
             set -eu
             cd /home/alice
@@ -447,19 +463,13 @@ pkgs.testers.runNixOSTest {
               grep -Fx discarded "$XDG_PROJECTS_DIR/discard"
               "$gio" trash "$XDG_PROJECTS_DIR/discard"
             '
-            grep -Fx command .local/state/bash/history
-            grep -Fx command .local/state/less/history
+            grep -Fx command .local/state/demo/history
             runuser -u alice -- sh -ec '
-              test "$(${git} config --file .config/git/config user.name)" = Alice
-              test "$(${git} config user.email)" = alice@example.org
-              test "$(${git} config pull.rebase)" = true
               cd /persist/home/alice/Projects
               cmp trusted/.envrc denied/.envrc
               test "$(${direnv} exec trusted printenv TRUSTED)" = yes
               ${direnv} exec denied sh -c "! printenv TRUSTED"
             '
-            grep -Fx value .config/fish/fish_variables
-            grep -Fx history .local/share/fish/fish_history
             for dir in {personal}; do
               grep -Fx durable "$dir/keep"
             done
@@ -499,7 +509,6 @@ pkgs.testers.runNixOSTest {
           current.fail("echo First-fixture42 | pamtester login alice authenticate")
           current.fail("echo First-fixture42 | runuser -u alice -- sudo -k -S id -u")
           current.succeed("grep synthetic /var/lib/sbctl/keys/db/db.key")
-          current.succeed("test -f /home/alice/.local/share/opencode/session-marker && test -f /home/alice/.local/state/opencode/history-marker")
       client.succeed("mount --bind /persist/etc /persist/etc; mount -o remount,bind,ro /persist/etc")
       error = client.fail("printf 'Second-fixture73\\nThird-fixture63\\nThird-fixture63\\n' | runuser -u alice -- passwd 2>&1")
       assert "The live password changed, but saving it failed" in error, error
@@ -520,16 +529,17 @@ pkgs.testers.runNixOSTest {
         rm /persist/etc/login
       """)
       client.shutdown()
-      for broken, reason in (
+      for broken, *reasons in (
           (client, "Missing persistent etc/login"),
           (unsafe, "Unsafe login permissions"),
           (wrong, "Expected @cache at /sysroot/var/cache"),
           (missing, "Expected @cache at /sysroot/var/cache"),
-          (failedresume, "Dependency failed for /sysroot[.]"),
+          (failedresume, "Failed to start Resume from hibernation", "Dependency failed for /sysroot[.]"),
       ):
           broken.start()
           # The mount failure can trigger emergency mode before the diagnostic arrives.
-          broken.wait_for_console_text(f"(?s)^(?=.*{reason})(?=.*Reached target Emergency Mode)", timeout=60)
+          expected = "".join(f"(?=.*{reason})" for reason in reasons)
+          broken.wait_for_console_text(f"(?s)^{expected}(?=.*Reached target Emergency Mode)", timeout=60)
           broken.crash()
     '';
 }

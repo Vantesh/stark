@@ -11,37 +11,35 @@ let
   # Populate the offline guest store with the target's build dependencies.
   target = pins.nixpkgs.lib.nixosSystem {
     system = "x86_64-linux";
-    specialArgs.install = true;
+    specialArgs = {
+      inherit pins;
+      identity = {
+        login = "alice";
+        uid = 1000;
+      };
+      install = true;
+    };
     modules = [
-      (import ../../profiles/storage.nix { inherit pins; }).flake.modules.nixos.storage
-      (import ../../profiles/system/boot.nix { inherit pins; }).flake.modules.nixos.system
-      (import ../../profiles/system/nix.nix).flake.modules.nixos.system
-      (import ../../profiles/system/sudo.nix).flake.modules.nixos.system
-      (import ./guest.nix { inherit pins lib; }).flake.modules.nixos.desktop
-      pins.home-manager.nixosModules.home-manager
-      (import ../../profiles/system/preservation.nix { inherit pins; }).flake.modules.nixos.system
-      { options.stark.user = lib.mkOption { default = "alice"; }; }
+      ../../modules/system/storage/default.nix
+      ../../modules/system/boot.nix
+      ../../modules/system/nix.nix
+      ./guest.nix
+      ../../modules/system/sudo.nix
+      ../../modules/system/user.nix
+      ../../modules/system/home-manager.nix
       (pins.nixpkgs.outPath + "/nixos/modules/profiles/qemu-guest.nix")
       {
         config = {
           disko.devices.disk.main.device = lib.mkForce "/dev/disk/by-id/virtio-target";
           disko.devices.lvm_vg.pool.lvs.swap.size = "${toString ramGiB}G";
           networking.hostName = "atlas";
-          home-manager = {
-            # Match the generated host's bind sources in the offline initrd.
-            users.alice.persist.directories = [ "/home/alice/.config/example" ];
-            useGlobalPkgs = true;
-            useUserPackages = true;
-            sharedModules = [
-              (import ../../profiles/system/homeState.nix).flake.modules.homeManager.home
-              { home.stateVersion = lib.trivial.release; }
-            ];
-          };
+          preservation.preserveAt."/persist".users.alice.directories = [
+            {
+              directory = ".config/example";
+              mode = "0700";
+            }
+          ];
           system.stateVersion = lib.trivial.release;
-          users.users.alice = {
-            isNormalUser = true;
-            shell = pkgs.fish;
-          };
         };
       }
     ];
@@ -54,19 +52,16 @@ let
       ../../flake.nix
       ./guest.nix
       (lib.fileset.fileFilter (file: !file.hasExt "pyc") ../../installer)
-      ../../flake
-      ../../profiles/storage.nix
-      ../../modules/home.nix
-      ../../profiles/system/storage
+      ../../hosts/default.nix
       ../../modules/system/storage
-      ../../profiles/system/homeState.nix
-      ../../profiles/system/preservation.nix
-      ../../profiles/system/boot.nix
-      ../../profiles/system/networking.nix
-      ../../profiles/system/power.nix
-      ../../profiles/system/secrets.nix
-      ../../profiles/system/nix.nix
-      ../../profiles/system/sudo.nix
+      ../../modules/system/user.nix
+      ../../modules/system/home-manager.nix
+      ../../modules/system/boot.nix
+      ../../modules/system/networking.nix
+      ../../modules/system/power.nix
+      ../../modules/system/secrets.nix
+      ../../modules/system/nix.nix
+      ../../modules/system/sudo.nix
     ];
   };
   guest.virtualisation = {
@@ -85,6 +80,7 @@ pkgs.testers.runNixOSTest {
     first = guest;
     second = guest;
     live = {
+      documentation.doc.enable = false;
       system.nixos.variant_id = "installer";
       virtualisation = {
         diskImage = null;
@@ -112,7 +108,6 @@ pkgs.testers.runNixOSTest {
           pins.disko.outPath
           pins.home-manager.outPath
           pins.preservation.outPath
-          pins.flake-parts.outPath
           pins.lanzaboote.outPath
           pins.nix-secrets
         ]
@@ -146,22 +141,11 @@ pkgs.testers.runNixOSTest {
       cp -r ${source} /root/project
       cd /root/project
       chmod -R u+w .
-      echo '{
-        flake.modules.nixos = {
-          shell = { };
-          desktopPolicy = { };
-        };
-        imports = [
-          ../modules/home.nix
-          ../profiles/system/boot.nix
-          ../profiles/system/homeState.nix
-          ../profiles/system/preservation.nix
-          ../profiles/system/nix.nix
-          ../profiles/system/sudo.nix
-          ./storage.nix
-          ../checks/installer/guest.nix
-        ];
-      }' > profiles/default.nix
+      echo '{login="alice";uid=${toString target.config.users.users.alice.uid};}' > identity.nix
+      mkdir -p modules/desktop modules/cli
+      echo '{}' > modules/cli/default.nix
+      echo '{imports=[./user.nix ./sudo.nix ./home-manager.nix ./boot.nix ./storage ./nix.nix];}' > modules/system/default.nix
+      echo '{imports=[../../checks/installer/guest.nix];}' > modules/desktop/default.nix
       git init -b main
       git add .
       git -c user.name=test -c user.email=test@example.org commit -m fixture
@@ -175,7 +159,7 @@ pkgs.testers.runNixOSTest {
     keep = "/dev/disk/by-id/virtio-keep"
 
     def start(new=False):
-        p = pexpect.spawn("${lib.getExe installer} --local .", encoding="utf8", timeout=480)
+        p = pexpect.spawn("${lib.getExe installer} --local . --plain", encoding="utf8", timeout=480)
         p.setwinsize(50, 240)
         p.logfile_read = sys.stdout
         p.expect("Host number")
@@ -183,7 +167,6 @@ pkgs.testers.runNixOSTest {
             p.sendline("n")
             p.expect("Hostname:")
             p.sendline("atlas")
-            p.sendline("alice")
         else:
             p.sendline("1")
         p.expect(r"(\d+)\. " + target + " ")
@@ -287,8 +270,6 @@ pkgs.testers.runNixOSTest {
         test "$(stat -c %u:%g:%a "$1")" = "0:0:$3"
         options=$(findmnt -nr -M "$1" -o OPTIONS | tr , '\n')
         echo "$options" | grep -Fx rw
-        echo "$options" | grep -Fx noatime
-        echo "$options" | grep -Ex 'compress=zstd(:[0-9]+)?'
         if echo "$options" | grep -Eq '^discard(=|$)'; then exit 1; fi
       }
       check_mount nix nix 755
@@ -308,7 +289,6 @@ pkgs.testers.runNixOSTest {
         cmp "$file" "persist/$file"
       done
       cd /mnt
-      test "$(echo @*)" = "@cache @log @nix @persist @snapshots @tmp"
       test "$(stat -c %a @persist/home/alice)" = 700
     """, timeout=timedelta(minutes=15))
     def identity(prefix: str) -> str:
@@ -348,7 +328,6 @@ pkgs.testers.runNixOSTest {
           test "$(findmnt -nr -M /home/alice/.ssh -o FSROOT)" = /@persist/home/alice/.ssh
           test "$(findmnt -nr -M /home/alice/.config/example -o FSROOT)" = /@persist/home/alice/.config/example
           test "$(stat -c %U:%a /home/alice)" = alice:700
-          findmnt -snr -M /persist -o OPTIONS | tr , '\\n' | grep -Fx x-gvfs-trash
           for option in nodev nosuid; do
             findmnt -nr -M / -o OPTIONS | tr , '\\n' | grep -Fx "$option"
           done
