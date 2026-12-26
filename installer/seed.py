@@ -59,10 +59,10 @@ def check_target_mounts(target: Path, mounts: dict[str, str], *, empty: bool = F
 
 
 def check_home(root: Path, user: str):
-    relative = Path("home") / user
-    home = root / "persist" / relative
     entries = [line.split(":") for line in (root / "etc/passwd").read_text().splitlines()]
     (account,) = [row for row in entries if row[0] == user]
+    relative = Path("home") / login_name(account[5].removeprefix("/home/"))
+    home = root / "persist" / relative
     uid = int(account[2])
     require(
         uid > 0

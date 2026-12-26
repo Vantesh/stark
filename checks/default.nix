@@ -73,12 +73,12 @@ let
   );
 in
 {
-  agent-tasks = import ./agents/tasks.nix {
+  agent-tasks = import ./agents/profile-tasks.nix {
     inherit pkgs;
     home = enabled.config.home-manager.users.alice;
   };
   backups = import ./home/backups.nix { inherit pkgs home; };
-  home-state = import ./home/state.nix {
+  home-state = import ./home/profile-state.nix {
     host = enabled;
     inherit
       config
@@ -132,7 +132,7 @@ in
     assert !(installable { security.shadow.enable = false; });
     pkgs.emptyFile;
   installer-revision = import ./installer/revision.nix { inherit pkgs install; };
-  installer-sizing = import ./installer/sizing.nix { inherit host pkgs; };
+  installer-sizing = import ./installer/profile-sizing.nix { inherit host pkgs; };
   ordinary-home = import ./storage/ordinary.nix { inherit mkTestHost lib pkgs; };
   stark = import ./stark/package.nix { inherit pkgs stark; };
   hyprland-config = config.system.build.hyprlandCheck;
@@ -149,13 +149,13 @@ in
   };
 }
 // import ./apps/integrations.nix { inherit enabled withoutApp pkgs; }
-// import ./apps/themes.nix {
+// import ./apps/profile-themes.nix {
   inherit (enabled) config;
   disabled = config;
   withoutBrave = withoutApp "brave";
   inherit pkgs lib;
 }
-// import ./apps/shell.nix {
+// import ./apps/profile-shell.nix {
   inherit
     mkTestHost
     disableApps

@@ -87,6 +87,7 @@ def confirm(installer, tmp_path, monkeypatch, probe_output):
     plan = {
         "user": "alice",
         "checkout": "Projects/stark",
+        "homeName": "alice",
         "substituters": [],
         "keys": [],
         "target": str(disk),
@@ -123,11 +124,11 @@ def confirm(installer, tmp_path, monkeypatch, probe_output):
 
 
 def test_profile_mismatch_stops_before_checkout_and_seeding(installer, confirm, probe_output):
-    installer.confirm_target = Mock(return_value="$y$j9T$salt$hash")
+    installer.confirm_target = Mock(return_value=("$y$j9T$salt$hash", None))
     installer.prepare_storage = Mock()
     installer.deliver_checkout = Mock()
     installer.seed_system = Mock()
-    probe_output.side_effect = ["/nix/store/other"]
+    probe_output.side_effect = [disk_usage(), SIGNATURES, PARTITIONS, "/nix/store/other"]
     with pytest.raises(ValueError, match="profile differs"):
         confirm(system="/nix/store/system")
     installer.deliver_checkout.assert_not_called()
@@ -140,6 +141,7 @@ def test_profile_mismatch_stops_before_checkout_and_seeding(installer, confirm, 
         ({"target": "/dev/other"}, "Target changed"),
         ({"user": "root"}, "Invalid login name"),
         ({"checkout": "../stark"}, "Expected Projects/repository"),
+        ({"homeName": "../other"}, "Invalid login name"),
         ({"sizesGiB": {"swap": 32, "esp": 5, "minimum": 37}}, "Invalid install plan sizes"),
         ({"script": "/missing/disko"}, "Missing executable Disko script"),
         ({"manifest": {"mounts": {}}}, "Missing installation mounts"),
@@ -162,13 +164,24 @@ def test_conflicting_label_prevents_confirmation(confirm, probe_output):
         confirm()
 
 
+@pytest.mark.parametrize("checks", [1, 2])
+def test_storage_name_conflicts_block_both_stages(installer, confirm, monkeypatch, checks):
+    installer.check_storage_name_conflicts = Mock(
+        side_effect=[None] * (checks - 1) + [ValueError("pool conflict")]
+    )
+    monkeypatch.setattr("builtins.input", lambda _: "ERASE")
+    with pytest.raises(ValueError, match="pool conflict"):
+        confirm()
+    assert installer.confirmed_secret.call_count == checks - 1
+
+
 def test_failed_hash_stops_before_erase(installer, confirm):
     installer.prompt_password.side_effect = subprocess.CalledProcessError(2, "mkpasswd")
     with pytest.raises(subprocess.CalledProcessError):
         confirm()
 
 
-def test_lowercase_erase_cancels_at_minimum_size(installer, confirm, tmp_path, monkeypatch, capsys):
+def test_lowercase_erase_cancels_at_minimum_size(confirm, tmp_path, monkeypatch, capsys):
     def answer(prompt):
         assert prompt == f"Type ERASE to erase {tmp_path / 'disk'}: "
         summary = capsys.readouterr().out
@@ -179,7 +192,6 @@ def test_lowercase_erase_cancels_at_minimum_size(installer, confirm, tmp_path, m
     monkeypatch.setattr("builtins.input", answer)
     with pytest.raises(ValueError, match="Installation cancelled"):
         confirm()
-    installer.prompt_password.assert_called_once_with("alice")
 
 
 @pytest.mark.parametrize(

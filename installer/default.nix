@@ -9,7 +9,10 @@ writeShellApplication {
   name = "stark-install";
   runtimeInputs = [
     gitMinimal
-    python3
+    (python3.withPackages (ps: [
+      ps.textual
+      ps.rich
+    ]))
     mkpasswd
   ];
   text = ''

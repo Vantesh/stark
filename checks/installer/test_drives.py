@@ -46,12 +46,16 @@ def test_unverifiable_btrfs_blocks_install(installer, probe_output, report):
         installer.check_disk_usage(Path("/dev/mock"))
 
 
-def test_single_device_btrfs_reinstall(installer, probe_output):
+@pytest.mark.parametrize("devices", [1, 2])
+def test_btrfs_reinstall_requires_single_device(installer, probe_output, devices):
     signatures = '{"signatures": [{"type": "btrfs", "device": "mock1"}]}'
-    report = "csum\t\t\t0x12345678 [match]\nnum_devices\t\t1\ncompat_flags\t0x0"
+    report = f"csum\t\t\t0x12345678 [match]\nnum_devices\t\t{devices}\ncompat_flags\t0x0"
     probe_output.side_effect = [disk_usage(), signatures, report]
-    installer.check_disk_usage(Path("/dev/mock"))
-    probe_output.assert_called_with("sudo", "btrfs", "inspect-internal", "dump-super", "/dev/mock1")
+    if devices == 1:
+        installer.check_disk_usage(Path("/dev/mock"))
+    else:
+        with pytest.raises(ValueError, match="Btrfs"):
+            installer.check_disk_usage(Path("/dev/mock"))
 
 
 @pytest.mark.parametrize("signatures", [{}, [{}], [{"type": ""}]])

@@ -1,10 +1,16 @@
-"""Small, line-oriented live USB interface. Never persist subprocess output or input."""
+"""Progress and command output for the live USB. Never persist logs or input."""
 
 import subprocess
 import sys
 import time
 from collections.abc import Sequence
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from installer.tui import Installer
+
+screen: "Installer | None" = None
 
 started = time.monotonic()
 current = "Startup"
@@ -16,12 +22,18 @@ def elapsed():
 
 
 def note(message: str):
+    if screen:
+        screen.report(message)
+        return
     print(f"{elapsed()}  {message}", file=sys.stderr, flush=True)
 
 
 def heading(title: str):
     global current
     current = title
+    if screen:
+        screen.report(title, stage=True)
+        return
     print(f"\n{elapsed()}  {title}", flush=True)
 
 
@@ -45,7 +57,26 @@ def operation(args: Sequence[str | Path]):
 
 
 def run(*args: str | Path, stdin: str | None = None):
-    subprocess.run(args, input=stdin, text=True, check=True)
+    if not screen:
+        subprocess.run(args, input=stdin, text=True, check=True)
+        return
+    # Never show output from commands handling a passphrase or login hash.
+    if stdin is not None:
+        subprocess.run(args, input=stdin, text=True, check=True, capture_output=True)
+        return
+    with subprocess.Popen(
+        args,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        errors="replace",
+    ) as process:
+        assert process.stdout
+        for line in process.stdout:
+            screen.report(line.rstrip())
+        if process.wait():
+            raise subprocess.CalledProcessError(process.returncode, args)
 
 
 def explain(error: Exception):
