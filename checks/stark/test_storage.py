@@ -1,23 +1,25 @@
+import errno
 import json
 import os
+import subprocess
+from contextlib import ExitStack
 from pathlib import Path
 from unittest.mock import patch
 
 import pytest
 
-from modules.apps.stark import data, keep, stark
+from modules.cli.stark import keep, stark, storage
 
 
-@pytest.mark.parametrize("view", ["root", "stale", "persist"])
-def test_inspect_requires_storage_before_sudo(tmp_path, monkeypatch, capsys, view):
+def test_inspect_requires_storage_before_sudo(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(stark, "POLICY", tmp_path)
     monkeypatch.setattr(os, "geteuid", lambda: 1000)
     with (
         patch("os.execv") as sudo,
         patch("subprocess.check_output") as scan,
-        pytest.raises(ValueError, match=r"profiles\.storage"),
+        pytest.raises(ValueError, match=r"modules/system/storage"),
     ):
-        stark.dispatch(["inspect", view])
+        stark.dispatch(["inspect", "stale"])
     sudo.assert_not_called()
     scan.assert_not_called()
     assert not capsys.readouterr().out
@@ -30,38 +32,11 @@ def policy(tmp_path, monkeypatch):
         "directories": ["/var/lib/app"],
         "mounts": {"/persist": "@saved", "/var/cache": "@scratch"},
         "files": ["/etc/example"],
-        "initrd": ["/etc/example"],
         "sshHostKeys": ["etc/ssh/custom"],
         "loginFile": "/persist/etc/login",
     }
     (tmp_path / "system-state.json").write_text(json.dumps(system))
     return tmp_path
-
-
-@pytest.mark.usefixtures("policy")
-def test_storage_excludes_file_mounts(capsys):
-    dev = Path("/").stat().st_dev
-    files = f"{dev} /etc/passwd\0{dev} /etc/new file\0{dev + 1} /etc/machine-id\0"
-    with patch("subprocess.check_output", side_effect=[b"tmpfs\n", files.encode()]) as output:
-        stark.dispatch(["inspect", "root"])
-    mount, scan = output.call_args_list
-    assert Path(mount.args[0][0]) == Path("/run/current-system/sw/bin/findmnt")
-    assert scan.args[0][:2] == ["/run/wrappers/bin/sudo", Path("/run/current-system/sw/bin/find")]
-    assert not {"/var/cache", "/var/log"}.intersection(scan.args[0])
-    for path in ("/home", "/tmp"):
-        index = scan.args[0].index(path)
-        assert scan.args[0][index - 1 : index + 3] == ["-path", path, "-prune", "-o"]
-    assert capsys.readouterr().out.splitlines() == ["/etc/new file", "/etc/passwd"]
-
-
-@pytest.mark.usefixtures("policy")
-def test_storage_refuses_disk_root_before_scanning():
-    with (
-        patch("subprocess.check_output", return_value=b"btrfs\n") as output,
-        pytest.raises(ValueError, match="tmpfs"),
-    ):
-        stark.dispatch(["inspect", "root"])
-    assert output.call_count == 1
 
 
 @pytest.fixture
@@ -82,16 +57,16 @@ def home(policy, monkeypatch):
     }
     (policy / "home-state.json").write_text(json.dumps(user))
     mounts = {
-        Path("/"): data.Mount("tmpfs", Path("/"), "0:1"),
-        Path("/persist"): data.Mount("btrfs", Path("/@saved"), "0:2"),
-        Path("/var/cache"): data.Mount("btrfs", Path("/@scratch"), "0:3"),
-        path / ".local/cache": data.Mount("btrfs", Path(f"/@scratch{path}/.local/cache"), "0:3"),
+        Path("/"): storage.Mount("tmpfs", Path("/"), "0:1"),
+        Path("/persist"): storage.Mount("btrfs", Path("/@saved"), "0:2"),
+        Path("/var/cache"): storage.Mount("btrfs", Path("/@scratch"), "0:3"),
+        path / ".local/cache": storage.Mount("btrfs", Path(f"/@scratch{path}/.local/cache"), "0:3"),
     }
     for rel in (".config/editor", ".data/history", ".state/stark", "Projects"):
-        mounts[path / rel] = data.Mount(
+        mounts[path / rel] = storage.Mount(
             "btrfs", Path("/@saved") / path.relative_to("/") / rel, "0:2"
         )
-    monkeypatch.setattr(data, "mounts", lambda: mounts)
+    monkeypatch.setattr(storage, "mounts", lambda: mounts)
     return path
 
 
@@ -123,14 +98,16 @@ def test_home_preview(home, capsys):
     assert set(capsys.readouterr().out.splitlines()) == clears
     stark.dispatch(["inspect", "home", "--filter", "persistent"])
     assert set(capsys.readouterr().out.splitlines()) == persistent
+    stark.dispatch(["inspect", "home", "--filter", "generated"])
+    assert capsys.readouterr().out == "generated\t.config/editor/settings\n"
     assert (home / ".state/logs/latest").read_text() == "private"
 
 
 def test_home_rejects_wrong_cache_source(home):
     cache = home / ".local/cache"
     cache.mkdir(parents=True)
-    data.mounts()[cache] = data.Mount("btrfs", Path(f"/@scratch{home}/.cache"), "0:3")
-    assert [(e.relative, e.label) for e in data.inventory(home.parent)] == [
+    storage.mounts()[cache] = storage.Mount("btrfs", Path(f"/@scratch{home}/.cache"), "0:3")
+    assert [(e.relative, e.label) for e in storage.inventory(home.parent)] == [
         (Path(".local/cache"), "unverified")
     ]
 
@@ -145,13 +122,13 @@ def test_template_siblings_remain_visible(home):
     (home / kde).touch()
     custom = output.with_name("custom.conf")
     (home / custom).touch()
-    entries = {e.relative: e for e in data.inventory(home.parent)}
+    entries = {e.relative: e for e in storage.inventory(home.parent)}
     assert entries[output].label == "generated"
     assert entries[kde].outcome == "clears"
     assert "Noctalia" in entries[kde].blocked
     assert entries[custom].outcome == "clears"
     assert not entries[custom].blocked
-    policy = data.read_policy(home.parent)
+    policy = storage.read_policy(home.parent)
     assert policy.restriction(output.parent)
     assert policy.restriction(output)
 
@@ -159,19 +136,30 @@ def test_template_siblings_remain_visible(home):
 def test_nested_mount_is_not_disposable(home):
     nested = home / ".data/app/disk"
     nested.mkdir(parents=True)
-    data.mounts()[nested] = data.Mount("ext4", Path("/"), "8:1")
-    assert [(e.relative, e.label) for e in data.inventory(home.parent)] == [
+    storage.mounts()[nested] = storage.Mount("ext4", Path("/"), "8:1")
+    assert storage.read_policy(home.parent).restriction(Path(".data/app"))
+    assert [(e.relative, e.label) for e in storage.inventory(home.parent)] == [
         (Path(".data/app/disk"), "unverified")
     ]
+
+
+def test_keep_rejects_durable_ancestors_and_descendants(home):
+    state = proposed(home)
+    state["directories"].append(".data/app/db")
+    (home.parent / "home-state.json").write_text(json.dumps(state))
+    policy = storage.read_policy(home.parent)
+    for name in (".data/app", ".data/app/db", ".data/app/db/file"):
+        assert "managed" in policy.restriction(Path(name))
+    assert not policy.restriction(Path(".data/app/db2"))
 
 
 @pytest.mark.parametrize("volume,device", [("/@saved", "8:1"), ("/@other", "0:2")])
 def test_backup_rejects_wrong_device_or_volume(home, volume, device):
     state = home / ".state/stark"
     keep.pending().mkdir(parents=True)
-    table = data.mounts()
-    table[Path("/persist")] = data.Mount("btrfs", Path(volume), "0:2")
-    table[state] = data.Mount("btrfs", Path(volume) / state.relative_to("/"), device)
+    table = storage.mounts()
+    table[Path("/persist")] = storage.Mount("btrfs", Path(volume), "0:2")
+    table[state] = storage.Mount("btrfs", Path(volume) / state.relative_to("/"), device)
     with pytest.raises(ValueError, match="persistent"):
         stark.dispatch(["keep", "--archive", "--dry-run"])
 
@@ -179,8 +167,8 @@ def test_backup_rejects_wrong_device_or_volume(home, volume, device):
 @pytest.fixture
 def checkout(home, monkeypatch):
     monkeypatch.chdir(home.parent)
-    monkeypatch.setattr(data, "PERSIST", home.parent / "persist")
-    monkeypatch.setattr(stark, "enter_checkout", lambda: None)
+    monkeypatch.setattr(storage, "PERSIST", home.parent / "persist")
+    monkeypatch.setattr(stark, "checked_checkout", lambda: home.parent)
     monkeypatch.setattr("builtins.input", lambda _: "y")
     (home / ".state/stark").mkdir(parents=True)
     (home / ".data/app").mkdir(parents=True)
@@ -188,8 +176,28 @@ def checkout(home, monkeypatch):
     file = Path("hosts") / os.uname().nodename / "persist.json"
     file.parent.mkdir(parents=True)
     file.write_text('{"files":{},"directories":{".config/other":"0700"}}')
-    with patch("subprocess.run"):  # git ls-files
-        yield file
+    run = subprocess.run
+
+    def run_local(args, **kwargs):
+        if args[0] not in ("git", "sync"):
+            return run(args, **kwargs)
+        return subprocess.CompletedProcess(args, 0)
+
+    monkeypatch.setattr(subprocess, "run", run_local)
+    return file
+
+
+def test_host_manifests_have_unique_keys():
+    for path in (Path(__file__).parents[2] / "hosts").glob("*/persist.json"):
+        json.loads(path.read_text(), object_pairs_hook=keep.unique_keys)
+
+
+def test_keep_duplicate_keys(checkout):
+    before = '{"directories":{},"files":{".config/key":"0600",".config/key":"0644"}}'
+    checkout.write_text(before)
+    with pytest.raises(ValueError, match="Duplicate JSON key"):
+        stark.dispatch(["keep", ".data/app"])
+    assert checkout.read_text() == before
 
 
 def test_keep_review_does_not_write(checkout, monkeypatch):
@@ -202,6 +210,106 @@ def test_keep_review_does_not_write(checkout, monkeypatch):
     assert not keep.pending().parent.exists()
 
 
+def test_keep_in_app_review(home, checkout, monkeypatch, capsys):
+    monkeypatch.setattr("builtins.input", lambda _: pytest.fail("unexpected CLI prompt"))
+    before = checkout.read_text()
+
+    def review(change):
+        assert change == keep.Edit([".data/app"], [])
+        assert checkout.read_text() == before
+        assert not keep.pending().exists()
+
+    state = proposed(home)
+    state["directories"].append(".data/app")
+    with patch("subprocess.check_output", return_value=json.dumps(state)):
+        keep.run([".data/app"], False, stark.POLICY, False, review=review)
+    assert (keep.pending() / ".data/app/db").read_text() == "original"
+    assert ".data/app" in json.loads(checkout.read_text())["directories"]
+    assert not capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "change,error", [("modified", "changed during backup"), ("opened", "Close the app")]
+)
+def test_save_rechecks_all_apps_after_review(home, checkout, change, error):
+    preferences = home / ".data/preferences"
+    preferences.write_text("dark")
+    before = checkout.read_text()
+
+    def review(_change):
+        if change == "opened":
+            stack.enter_context(preferences.open())
+        else:
+            preferences.write_text("light")
+
+    with ExitStack() as stack, pytest.raises(ValueError, match=error):
+        keep.run([".data/app", ".data/preferences"], False, stark.POLICY, False, review)
+    assert not keep.pending().exists()
+    assert checkout.read_text() == before
+
+
+@pytest.fixture
+def pending_app(home, checkout, monkeypatch):
+    checkout = checkout.absolute()
+
+    def evaluate(*args, **kwargs):
+        state = proposed(home)
+        for kind, items in json.loads(checkout.read_text()).items():
+            state[kind].extend(items)
+        return json.dumps(state)
+
+    initial = json.loads(checkout.read_text())
+    with patch("subprocess.check_output", evaluate):
+        with monkeypatch.context() as caller:
+            caller.chdir(home)
+            stark.dispatch(["keep", ".data/app"])
+            assert Path.cwd() == home
+            assert not (home / "hosts").exists()
+        assert ".data/app" in json.loads(checkout.read_text())["directories"]
+        yield initial
+
+
+def test_edit_pending_and_reset(home, checkout, pending_app):
+    (home / ".data/preferences").write_text("dark")
+
+    reviews = []
+
+    def save(*paths):
+        keep.run(list(paths), False, stark.POLICY, False, reviews.append, set(keep.pending_paths()))
+
+    before = checkout.read_text()
+    with (
+        patch("subprocess.check_output", return_value=json.dumps(proposed(home))),
+        pytest.raises(ValueError, match="not verified"),
+    ):
+        save(".data/preferences")
+    assert checkout.read_text() == before
+    assert (keep.pending() / ".data/app/db").read_text() == "original"
+    save(".data/app", ".data/preferences")
+    assert set(keep.pending_paths()) == {".data/app", ".data/preferences"}
+    previous = next(keep.pending().parent.glob("previous-*/.data/app/db"))
+    previous.write_text("archive only")
+    assert (keep.pending() / ".data/app/db").read_text() == "original"
+    save(".data/preferences")
+    assert reviews[-1] == keep.Edit([], [".data/app"])
+    assert json.loads(checkout.read_text())["directories"] == pending_app["directories"]
+    assert (keep.pending() / ".data/preferences").read_text() == "dark"
+    save()
+    assert reviews[-1] == keep.Edit([], [".data/preferences"])
+    assert not keep.pending().exists()
+    assert json.loads(checkout.read_text()) == pending_app
+    assert (home / ".data/app/db").read_text() == "original"
+    assert (home / ".data/preferences").read_text() == "dark"
+
+
+def test_pending_cli(home, pending_app, capsys):
+    stark.dispatch(["inspect", "home", "--filter", "pending"])
+    assert capsys.readouterr().out == "pending\t.data/app\n"
+    (home / ".data/app").rename(home / ".data/gone")
+    stark.dispatch(["inspect", "home", "--filter", "unverified"])
+    assert "unverified\t.data/app\n" in capsys.readouterr().out
+
+
 def test_keep_rejects_installed_descendant(home, checkout):
     managed = proposed(home)
     managed["generated"].append(".data/app/settings")
@@ -212,14 +320,14 @@ def test_keep_rejects_installed_descendant(home, checkout):
 
 
 def test_keep_rejects_existing_or_redirected_storage(home, checkout):
-    saved = data.PERSIST / home.relative_to("/") / ".data"
+    saved = storage.PERSIST / home.relative_to("/") / ".data"
     saved.mkdir(parents=True)
     (saved / "app").write_text("previous")
     with pytest.raises(ValueError, match="persistent path"):
         stark.dispatch(["keep", ".data/app", "--dry-run"])
     saved.rename(saved.with_name("old"))
     saved.touch()
-    app = next(e for e in data.inventory(home.parent) if e.relative == Path(".data/app"))
+    app = next(e for e in storage.inventory(home.parent) if e.relative == Path(".data/app"))
     assert app.outcome == "clears"
     assert app.blocked
     saved.unlink()
@@ -229,12 +337,55 @@ def test_keep_rejects_existing_or_redirected_storage(home, checkout):
     assert (saved.with_name("old") / "app").read_text() == "previous"
 
 
+def test_interrupted_keep_blocks_edits_and_restore(home, checkout, pending_app):
+    before = checkout.read_text()
+    (home / ".data/preferences").write_text("dark")
+    pid = os.fork()
+    if pid == 0:
+        try:
+            with patch.object(keep, "apply_config", side_effect=lambda *a, **kw: os._exit(42)):
+                stark.dispatch(["keep", ".data/preferences"])
+        finally:
+            os._exit(1)
+    assert os.waitpid(pid, 0)[1] == 42 << 8
+    assert checkout.read_text() == before
+    assert (keep.pending() / ".data/preferences").read_text() == "dark"
+    assert next(keep.pending().parent.glob("previous-*/.data/app/db")).read_text() == "original"
+    for args in [["keep", ".data/preferences"], ["keep", "--resume"], ["inspect", "home"]]:
+        with pytest.raises(ValueError, match=r"Interrupted.*recovery\.md"):
+            stark.dispatch(args)
+
+
+@pytest.mark.parametrize("symlink", [False, True])
+def test_keep_preserves_concurrent_edit(home, checkout, symlink):
+    original = checkout.read_text()
+
+    def evaluate(*args, **kwargs):
+        state = proposed(home)
+        state["directories"].append(".data/app")
+        if symlink:
+            (home / "original").write_text(original)
+            checkout.unlink()
+            checkout.symlink_to(home / "original")
+        else:
+            checkout.write_text("{}")
+        return json.dumps(state)
+
+    with patch("subprocess.check_output", evaluate), pytest.raises(ValueError, match="changed"):
+        stark.dispatch(["keep", ".data/app"])
+    assert checkout.is_symlink() == symlink
+    assert checkout.read_text() == (original if symlink else "{}")
+    assert keep.pending().with_name("editing").exists()
+
+
 def test_keep_requires_backup_sync(checkout):
     before = checkout.read_text()
+    run_local = subprocess.run
 
     def run(args, **kwargs):
         if args[0] == "sync":
             raise OSError("sync failed")
+        return run_local(args, **kwargs)
 
     with patch("subprocess.run", run), pytest.raises(OSError, match="sync failed"):
         stark.dispatch(["keep", ".data/app"])
@@ -290,13 +441,23 @@ def keep_and_mount(home, target):
     with patch("subprocess.check_output", return_value=result):
         stark.dispatch(["keep", path])
     (home.parent / "home-state.json").write_text(result)
-    data.mounts()[target] = data.Mount("btrfs", Path("/@saved") / target.relative_to("/"), "0:2")
+    storage.mounts()[target] = storage.Mount(
+        "btrfs", Path("/@saved") / target.relative_to("/"), "0:2"
+    )
 
 
 def test_keep_resume_checks_mount_and_conflicts(home, checkout, monkeypatch):
     target = home / ".data/app/db"
     target.chmod(0o500)
     keep_and_mount(home, target)
+    assert keep.inventory(stark.POLICY).phase == "restore"
+    mount = storage.mounts().pop(target)
+    assert keep.inventory(stark.POLICY).phase == "unverified"
+    storage.mounts()[target] = mount
+    entries = {entry.relative: entry for entry in storage.inventory(home.parent)}
+    assert entries[Path(".data/app/db")].outcome == "persistent"
+    with pytest.raises(ValueError, match="managed"):
+        keep.run([], False, stark.POLICY, False, baseline={".data/app/db"})
     assert json.loads(checkout.read_text()) == {
         "files": {".data/app/db": "0500"},
         "directories": {".config/other": "0700"},
@@ -314,9 +475,9 @@ def test_keep_resume_checks_mount_and_conflicts(home, checkout, monkeypatch):
     target.chmod(0o500)
 
     def unmount(_):
-        table = data.mounts().copy()
+        table = storage.mounts().copy()
         del table[target]
-        patcher.setattr(data, "mounts", lambda: table)
+        patcher.setattr(storage, "mounts", lambda: table)
         return "y"
 
     with monkeypatch.context() as patcher:
@@ -348,6 +509,17 @@ def test_keep_resume_checks_mount_and_conflicts(home, checkout, monkeypatch):
     assert target.stat().st_mode & 0o777 == 0o500
     assert next(keep.pending().parent.glob("restored-*/.data/app/db")).read_text() == "original"
     assert not keep.pending().exists()
+
+
+def test_inventory_exposes_nested_pending_file(home, checkout):
+    state = proposed(home)
+    state["files"].append(".data/app/db")
+    with patch("subprocess.check_output", return_value=json.dumps(state)):
+        stark.dispatch(["keep", ".data/app/db"])
+    entries = storage.inventory(home.parent, *map(Path, keep.pending_paths()))
+    assert [entry.relative for entry in entries if entry.outcome == "clears"] == [
+        Path(".data/app/db")
+    ]
 
 
 def test_keep_partial_restore(home, checkout):
@@ -384,6 +556,7 @@ def test_keep_partial_restore(home, checkout):
         raise OSError("copy interrupted")
 
     with (
+        patch("fcntl.ioctl", side_effect=OSError(errno.EOPNOTSUPP, "no clone")),
         patch("shutil.copyfileobj", side_effect=interrupt),
         pytest.raises(OSError, match="interrupted"),
     ):
@@ -391,7 +564,14 @@ def test_keep_partial_restore(home, checkout):
     assert not list(missing.parent.iterdir())
     assert target.stat().st_mode & 0o777 == 0o500
     assert missing.parent.stat().st_mode & 0o777 == 0o500
-    stark.dispatch(["keep", "--resume"])
+    with (
+        patch("fcntl.ioctl", side_effect=OSError(errno.EIO, "disk error")),
+        pytest.raises(OSError, match="disk error"),
+    ):
+        stark.dispatch(["keep", "--resume"])
+    assert not missing.exists()
+    with patch("fcntl.ioctl", side_effect=OSError(errno.EXDEV, "different filesystem")):
+        stark.dispatch(["keep", "--resume"])
     assert missing.read_text() == "recover me"
     assert missing.stat().st_mode & 0o777 == 0o600
     assert target.stat().st_mode & 0o777 == 0o500
@@ -427,26 +607,10 @@ def test_home_reports_inaccessible_branch(home, monkeypatch, capsys):
     assert capsys.readouterr().out.splitlines() == ["unreadable\t.config", "disposable\tnote"]
 
 
-def test_persistence_includes_system_and_home_files(home, capsys):
-    stark.dispatch(["inspect", "persist"])
-    assert {
-        "@saved\t/persist",
-        f"home directory\t{home}/Projects",
-        f"Trash\t/persist/.Trash-{home.stat().st_uid}",
-        "initrd file\t/etc/example",
-        "directory\t/var/lib/app",
-        "login hash\t/persist/etc/login",
-        "SSH host key\t/persist/etc/ssh/custom",
-        "SSH host key\t/persist/etc/ssh/custom.pub",
-        f"home file\t{home}/.data/history",
-        f"home directory\t{home}/.config/editor",
-    } <= set(capsys.readouterr().out.splitlines())
-
-
 def test_stale_tracks_active_policy(home, monkeypatch, capsys):
     policy = home.parent
     root = policy / "persist"
-    monkeypatch.setattr(data, "PERSIST", root)
+    monkeypatch.setattr(storage, "PERSIST", root)
     monkeypatch.setattr(os, "geteuid", lambda: 0)
     manifest = policy / "system-state.json"
     for name in (

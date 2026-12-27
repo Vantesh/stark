@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 import pytest
 
-from modules.apps.stark import stark
+from modules.cli.stark import stark
 
 
 @pytest.fixture
@@ -47,44 +47,27 @@ def profile(generations, monkeypatch):
     return profile
 
 
-def test_generation_sources_survive_checkout_changes(generations, tmp_path, monkeypatch, capsys):
-    monkeypatch.chdir(tmp_path)
-    clean = tmp_path / "clean"
-    dirty = tmp_path / "dirty"
-    for source in (clean, dirty):
-        source.mkdir()
-    revision = "0123456789abcdef"
-    for system in (stark.ACTIVE, stark.PROFILE):
-        (system / "stark-source").write_text(f"{revision}-dirty:sha256-abcdefghijklmnop")
-        (system / "src").symlink_to(dirty)
-    (stark.BOOTED / "stark-source").write_text(revision)
-    (stark.BOOTED / "src").symlink_to(clean)
-    Path("flake.nix").write_text("changed since rebuild")
-
-    stark.print_generations(stark.generation_roles(*stark.system_generations()))
-    output = capsys.readouterr().out
-    assert f"Source (active/profile): 0123456789ab-dirty:abcdefghijkl {dirty}" in output
-    assert f"Source (booted): 0123456789ab {clean}" in output
-
-
-def test_kernel_status(generations, monkeypatch):
-    monkeypatch.setattr(stark, "failed_units", lambda _: "none")
-    for system in (stark.BOOTED, stark.ACTIVE):
-        (system / "kernel-params").write_text("quiet")
-    assert stark.health()["Kernel changes since boot"] == "unavailable"
-    for part in ("kernel", "initrd", "kernel-modules"):
-        (stark.ACTIVE / part).touch()
-        (stark.BOOTED / part).symlink_to(stark.ACTIVE / part)
-    assert stark.health()["Kernel changes since boot"] == "no"
-    (stark.ACTIVE / "kernel-params").write_text("debug")
-    assert stark.health()["Kernel changes since boot"] == "yes"
-
-
 @pytest.mark.parametrize(("args", "pair"), [([], (4, 31)), (["4"], (3, 4))])
 def test_preview_compares_selected_generation_across_gaps(generations, tmp_path, args, pair):
     with patch("subprocess.check_output", return_value="") as run:
         stark.dispatch(["diff", *args])
         assert run.call_args.args[0][-2:] == [tmp_path / str(n) for n in pair]
+
+
+def test_history_matches_default_prune_across_gaps(profile):
+    with patch.object(stark, "efi_overrides", side_effect=AssertionError):
+        removable = {str(row.number) for row in stark.generation_rows() if not row.protected}
+    assert removable == stark.prune_candidates(stark.MIN_GENERATIONS).keys() == {"2", "4"}
+    assert stark.prune_candidates(8).keys() == {"2"}
+    assert stark.protected_generations({9: [], 1: ["active"], 3: []}, 1) == {9, 1}
+
+
+def test_prune_preview_needs_no_sudo(profile, capsys):
+    with patch("os.geteuid", return_value=1000), patch("os.execv") as sudo:
+        stark.dispatch(["prune", "--dry-run"])
+    sudo.assert_not_called()
+    assert "Would remove generations: 2, 4" in capsys.readouterr().out
+    assert len(list(profile.parent.glob("system-*-link"))) == 10
 
 
 def test_prune_preserves_keep_count_across_sudo(profile):
@@ -148,6 +131,24 @@ def test_prune_rechecks_targets_after_confirmation(profile, tmp_path, monkeypatc
         stark.prune(5)
     assert link.samefile(tmp_path / "4")
     assert not (profile / "bin/switch-to-configuration.refreshed").exists()
+
+
+def test_prune_preserves_conflicting_links(profile, tmp_path, monkeypatch):
+    link = profile.parent / "system-2-link"
+    saved = profile.parent / ".stark-prune" / link.name
+
+    def replace():
+        link.unlink()
+        link.symlink_to(tmp_path / "4")
+
+    monkeypatch.setattr(stark, "wait_for_gc", replace)
+    with (
+        patch("subprocess.run", side_effect=AssertionError),
+        pytest.raises(ValueError, match=r"system-2-link.*\.stark-prune"),
+    ):
+        stark.prune(5)
+    assert link.samefile(tmp_path / "4")
+    assert saved.samefile(tmp_path / "2")
 
 
 def test_failed_boot_refresh_keeps_systems_rooted_and_restores_links(profile, monkeypatch):
