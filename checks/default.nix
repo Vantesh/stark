@@ -1,8 +1,6 @@
 {
-  inputs,
   pins,
-  homeManager,
-  mkHost,
+  hosts,
   lib,
   pkgs,
   install,
@@ -11,87 +9,47 @@
 let
   mkTestHost =
     name: modules:
-    mkHost name (
-      [
+    lib.nixosSystem {
+      inherit (pkgs.stdenv.hostPlatform) system;
+      specialArgs = {
+        inherit pins;
+        identity = {
+          login = "alice";
+          uid = 1000;
+          name = "Alice Test";
+          email = "alice@example.org";
+          githubLogin = "alice-test";
+        };
+      };
+      modules = [
+        ../modules/system
+        ../modules/cli
         {
-          stark.user = lib.mkDefault "alice";
+          networking.hostName = name;
           system.stateVersion = lib.trivial.release;
+          stark.diskId = "0123456789abcdef";
         }
       ]
-      ++ modules
-    );
-  disableApps = { options, ... }: { apps = lib.mapAttrs (_: _: false) options.apps; };
-  storage = { profiles, ... }: {
-    imports = [ profiles.storage ];
-    stark.diskId = "0123456789abcdef";
-  };
-  minimal = mkTestHost "minimal" [ storage ];
-  desktop = { profiles, ... }: {
-    imports = [
-      storage
-      profiles.desktop
-      profiles.agents
-      (import ../profiles/apps.nix {
-        probe = { config, ... }: {
-          xdg.configFile."probe/settings".text = "managed";
-          xdg.mimeApps.defaultApplications."application/x-stark-probe" = [ "probe.desktop" ];
-          desktop.bindings."Super+F17" = {
-            command = "true";
-            description = "Probe";
-          };
-          persist.directories = [ "${config.xdg.dataHome}/probe" ];
-          persist.files = [ "${config.xdg.stateHome}/probe-token" ];
-        };
-      } [ ] [ "probe" ])
-    ];
-  };
-  host = mkTestHost "atlas" [
-    desktop
-    disableApps
-    {
-      hardware.bluetooth.enable = false;
-      networking.networkmanager.enable = false;
-    }
-  ];
-  enabled = mkTestHost "atlas" [
-    desktop
-    ({ profiles, ... }: {
-      imports = [ profiles.personal ];
-      stark.user = "alice";
-    })
-  ];
-  withoutApp = app: (enabled.extendModules { modules = [ { apps.${app} = false; } ]; }).config;
-  inherit (host) config;
+      ++ modules;
+    };
+  minimal = mkTestHost "minimal" [ ];
+  desktop = mkTestHost "atlas" [ ../modules/desktop ];
+  inherit (desktop) config;
   home = config.home-manager.users.alice;
-  profileModules = [
-    "home"
-    "desktop"
-    "shell"
-  ];
-  unregistered = builtins.attrNames (
-    removeAttrs homeManager (profileModules ++ builtins.attrNames config.apps)
-  );
+  tracker = ../modules/cli/opencode/task-management/tracker.py;
 in
 {
-  agent-tasks = import ./agents/profile-tasks.nix {
-    inherit pkgs;
-    home = enabled.config.home-manager.users.alice;
-  };
-  backups = import ./home/backups.nix { inherit pkgs home; };
-  home-state = import ./home/profile-state.nix {
-    host = enabled;
-    inherit
-      config
-      minimal
-      lib
-      pkgs
-      ;
-  };
-  disabled-apps =
-    assert
-      unregistered == [ ] || throw "No profile switch for: ${lib.concatStringsSep ", " unregistered}";
-    builtins.seq config.system.build.toplevel.drvPath pkgs.emptyFile;
-  exports = import ./exports.nix { inherit inputs pins pkgs; };
+  hosts =
+    assert lib.all (host: builtins.seq host.config.system.build.toplevel.drvPath true) (
+      [
+        minimal
+        desktop
+      ]
+      ++ builtins.attrValues hosts
+    );
+    pkgs.emptyFile;
+  home-links = import ./home/links.nix { inherit pkgs home; };
+  home-state = import ./home/state.nix { inherit minimal pkgs lib; };
   installer-accounts =
     let
       installable =
@@ -103,6 +61,15 @@ in
         (builtins.tryEval (builtins.toJSON plan)).success;
     in
     assert installable { };
+    assert
+      !(installable {
+        disabledModules = [ ../modules/system/sudo.nix ];
+        users.users.alice.extraGroups = [ "wheel" ];
+        security.sudo-rs = {
+          enable = true;
+          extraRules = lib.mkForce [ ];
+        };
+      });
     assert !(installable { users.users.root.hashedPasswordFile = "/run/secret"; });
     assert !(installable { users.users.alice.hashedPassword = "!"; });
     assert !(installable { users.users.bob.isNormalUser = true; });
@@ -125,6 +92,7 @@ in
           }
         ];
       });
+    assert !(installable { security.pam.services.login.unixAuth = false; });
     assert !(installable { security.pam.services.sudo.unixAuth = false; });
     assert !(installable { security.pam.services.sudo.enable = false; });
     assert !(installable { users.mutableUsers = false; });
@@ -132,43 +100,35 @@ in
     assert !(installable { security.shadow.enable = false; });
     pkgs.emptyFile;
   installer-revision = import ./installer/revision.nix { inherit pkgs install; };
-  installer-sizing = import ./installer/profile-sizing.nix { inherit host pkgs; };
-  ordinary-home = import ./storage/ordinary.nix { inherit mkTestHost lib pkgs; };
+  installer-sizing = import ./installer/sizing.nix {
+    inherit pkgs;
+    host = minimal;
+  };
   stark = import ./stark/package.nix { inherit pkgs stark; };
-  hyprland-config = config.system.build.hyprlandCheck;
-  hyprland-enabled = enabled.config.system.build.hyprlandCheck;
+}
+// lib.optionalAttrs (config.system.build ? umbrielCheck) {
+  umbriel-config = config.system.build.umbrielCheck;
+}
+// lib.optionalAttrs (config.system.build ? noctaliaCheck) {
   noctalia-config = config.system.build.noctaliaCheck;
-  noctalia-enabled = enabled.config.system.build.noctaliaCheck;
   noctalia-unknown = import ./apps/noctalia.nix { inherit config pkgs; };
-  agent-instructions = import ./agents/instructions.nix {
+}
+// lib.optionalAttrs (builtins.pathExists tracker) {
+  agent-tasks = import ./agents/tasks.nix { inherit pkgs tracker; };
+}
+// lib.optionalAttrs (home.home.activation ? starkZedSettings) {
+  zed-settings = import ./apps/zed.nix { inherit pkgs home; };
+}
+// lib.optionalAttrs (home.programs ? noctalia.settings.theme.templates.user.brave.post_hook) {
+  brave-theme = import ./apps/themes.nix {
     inherit
-      withoutApp
-      mkTestHost
+      config
+      home
       pkgs
+      lib
       ;
   };
 }
-// import ./apps/integrations.nix { inherit enabled withoutApp pkgs; }
-// import ./apps/profile-themes.nix {
-  inherit (enabled) config;
-  disabled = config;
-  withoutBrave = withoutApp "brave";
-  inherit pkgs lib;
-}
-// import ./apps/profile-shell.nix {
-  inherit
-    mkTestHost
-    disableApps
-    lib
-    pkgs
-    ;
-}
-// import ./apps/desktop.nix {
-  withoutLocalSend = withoutApp "localsend";
-  inherit
-    enabled
-    config
-    lib
-    pkgs
-    ;
+// lib.optionalAttrs home.programs.atuin.enable {
+  atuin-history = import ./apps/shell.nix { inherit pkgs home; };
 }

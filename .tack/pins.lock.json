@@ -3,7 +3,6 @@
     "appleEmoji": "https://github.com/samuelngs/apple-emoji-ttf/releases/download/{tag}/AppleColorEmoji-Linux.ttf",
     "dcp": "https://registry.npmjs.org/@tarquinen/opencode-dcp/-/{tag}",
     "disko": "github:nix-community/disko",
-    "flake-parts": "github:hercules-ci/flake-parts",
     "fprintd": "gitlab:libfprint/fprintd/v1.94.5?host=gitlab.freedesktop.org",
     "goodix": "github:nikicat/goodix53x5-libfprint/5a05d2a88e8e588f79c05756cd959b653d97f200",
     "home-manager": "github:nix-community/home-manager/master",
@@ -52,15 +51,6 @@
     "tag": "v1.13.0",
     "version": "1.13.0"
   },
-  "flake-parts": {
-    "type": "github",
-    "owner": "hercules-ci",
-    "repo": "flake-parts",
-    "rev": "63bf28d1422cb81de4e64a29cb4c7b92ca5d97fc",
-    "narHash": "sha256-Ljl9I/IJyDOIfWQtXod8f81JnDgc4HoveQrobekrtX4=",
-    "lastModified": 1796169493,
-    "public": true
-  },
   "fprintd": {
     "type": "gitlab",
     "owner": "libfprint",
@@ -87,9 +77,9 @@
     "type": "github",
     "owner": "nix-community",
     "repo": "home-manager",
-    "rev": "46141248e1f027240150fe3c140c25ec66523efa",
-    "narHash": "sha256-jG8yArUAT/y+3AZhlIkb5jQvKiLwk5zS7Osvq5U5FvY=",
-    "lastModified": 1798081427,
+    "rev": "3162f22b2dec3fb49ae04d8b03f50a3cc251f086",
+    "narHash": "sha256-Fq6dx5k1qIfEomYQ8AI6b6bGb654LTu9h2vHEw7RZeE=",
+    "lastModified": 1798411770,
     "public": true
   },
   "lanzaboote": {
@@ -135,22 +125,22 @@
     "type": "github",
     "owner": "mattpocock",
     "repo": "skills",
-    "rev": "688f28b1fffc493a91d0d92f4a41ec1a8a853194",
-    "narHash": "sha256-UxnLdzz4tYBNmHkEO561veiUpxpR4iMlgHQL5dLLuTw=",
-    "lastModified": 1798036231,
+    "rev": "a4351dd7ce7ab86cc94a183efb05abaccbae2470",
+    "narHash": "sha256-eypp4zpMWzfbE2vC3VZoNG/eOM4QcpPye50PMTPE6L4=",
+    "lastModified": 1798407219,
     "archive": {
-      "hash": "sha256-K0DeB7A4XG7KB5I502DXeHs/b7R6DkzfxTYxsgZdvEo=",
-      "outHash": "sha256-EkRU68ASrfQgz2P13CxmmKwiOJ37hnPOlsEPxVhiXbM="
+      "hash": "sha256-gaAdtiaVouDf6BhFhmUWT/bOZx63ZgGGHbkIybJmO/M=",
+      "outHash": "sha256-if0zLyuJa6uI508MRI9uPCEmezTjsWNiH8zj4lJ9QDA="
     },
     "public": true
   },
   "mise": {
     "type": "fixed",
-    "url": "https://github.com/jdx/mise/releases/download/v2026.12.16/mise-v2026.12.16-linux-x64-musl.tar.gz",
-    "sha256": "sha256-oZUUs+gT1TUqU5k3Lc+7Eo0wQUKUkfLXQwkSU+8feA4=",
+    "url": "https://github.com/jdx/mise/releases/download/v2026.12.20/mise-v2026.12.20-linux-x64-musl.tar.gz",
+    "sha256": "sha256-nJY4Umyf2qsDkcKw3rENU/3hlO8hh9NLBSuDsBXed3A=",
     "unpack": "file",
-    "tag": "v2026.12.16",
-    "version": "2026.12.16"
+    "tag": "v2026.12.20",
+    "version": "2026.12.20"
   },
   "modern-glass": {
     "type": "github",
@@ -169,9 +159,9 @@
     "type": "github",
     "owner": "nix-community",
     "repo": "nix-index-database",
-    "rev": "4894db370ace3c3b695b176365a012301beff053",
-    "narHash": "sha256-Bv8nKtl0ILD7Eat593E3jH4DOqHkiimDMb+G9YbQN5A=",
-    "lastModified": 1797756384,
+    "rev": "ba314c10f17fbbf1c07e3138c057b65af9d373cb",
+    "narHash": "sha256-m4/Px/hEb88eB3JI6fzZzzCkZIYVeFSjzyUIBO4HjLU=",
+    "lastModified": 1798363846,
     "public": true
   },
   "nix-secrets": {
@@ -193,28 +183,28 @@
     "type": "github",
     "owner": "NixOS",
     "repo": "nixos-hardware",
-    "rev": "aad6797258890a23f1199530403b552d09c75ac6",
-    "narHash": "sha256-xjuiIqhOLyxfK163UxnnctDbedzKKRkDQzD9FY74Fig=",
-    "lastModified": 1797933450,
+    "rev": "c9ac4ad6463f8ad06d145ba850c41260a1048df6",
+    "narHash": "sha256-mMkFI51qykggKq8Ad/dP+o3ezpJrFj6h3aGl+RGw6tU=",
+    "lastModified": 1798301337,
     "public": true
   },
   "nixpkgs": {
     "type": "tarball",
-    "url": "https://releases.nixos.org/nixos/unstable/nixos-27.05pre1143916.23bf3288d87f/nixexprs.tar.zst?lastModified=1797460341&rev=23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
-    "rev": "23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
-    "narHash": "sha256-vaHcLEvJYSWZxA8JACbMyoInlrige/XJbC8mJBsitds=",
-    "lastModified": 1797460341
+    "url": "https://releases.nixos.org/nixos/unstable/nixos-27.05pre1152056.08188e722768/nixexprs.tar.zst?lastModified=1798271609&rev=08188e72276848880a783b2a36619fe3766f3173",
+    "rev": "08188e72276848880a783b2a36619fe3766f3173",
+    "narHash": "sha256-ImXzMF0uU8QIoXfKlrcpfTsa22ICVBPxGHyh2TgRhAQ=",
+    "lastModified": 1798271609
   },
   "noctaliaTemplates": {
     "type": "github",
     "owner": "noctalia-dev",
     "repo": "community-templates",
-    "rev": "e970db1e591d8ca730630600f3f413ee31a71613",
-    "narHash": "sha256-+P79NUvOAN9T7pXuA99O/iEuQws1EYXD272ySTQuhlU=",
-    "lastModified": 1798087268,
+    "rev": "9ba06f18ec859a301fd27d96e52333ccd01101eb",
+    "narHash": "sha256-RPRE4p6A2JljeAGjZU2X9i5r/S8bmU1E4eavGaZ9x0A=",
+    "lastModified": 1798348558,
     "archive": {
-      "hash": "sha256-oP6BPagzQmh/FSraERd+7Iz6wGvtx8ke1RSSzopaUOk=",
-      "outHash": "sha256-SnX9bEiENd2YkuH6AIkLs+YOx6hRACMiTYauJVMVWAQ="
+      "hash": "sha256-nxOi67SVnc+UIPifbxJgVSbSn9lPOkK23Tb4cBUEvdc=",
+      "outHash": "sha256-R+FLJSqdCfBokIKkajlgi/NG2BjSyUU0hbCv+LidjFM="
     },
     "public": true
   },
@@ -252,9 +242,9 @@
     "type": "github",
     "owner": "sonorahq",
     "repo": "sonora",
-    "rev": "8bd804209802678ea7ce223d40ae266b0c1e3465",
-    "narHash": "sha256-z1uSRLshgt4+3B5cDwftmGMu8tbsoLf3lizmazn4kL0=",
-    "lastModified": 1797770692,
+    "rev": "864706a1979bafd37f9a74da4fe6a1cc8db54fac",
+    "narHash": "sha256-Vq/ucKQ811aIyoa8uhPp8RaTVUhaP6OxsO09jtiX1Sw=",
+    "lastModified": 1798326748,
     "public": true
   },
   "watt": {

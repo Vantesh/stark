@@ -495,7 +495,7 @@ def install(host: str, disk: Path, identity: Disk):
         ui.heading("Evaluate host configuration")
         plan = evaluate(source, host, disk)
         user = seed.login_name(plan["user"])
-        home = Path("/persist/home") / seed.login_name(plan.get("homeName", user))
+        home = Path("/persist/home") / seed.login_name(plan["homeName"])
         destination = seed.checkout_path(plan["checkout"])
         nix_config = "\n".join(
             [
@@ -792,13 +792,22 @@ def main():
         return
     ui.heading("Prerequisites")
     check_install_prerequisites()
-    diff = ["git", "diff", "--quiet", "refs/heads/main", "--", "installer"]
+    diff = ["git", "diff", "--quiet", "refs/heads/main", "--", "installer", "identity.nix"]
     if subprocess.run(diff, stderr=subprocess.PIPE, check=False).returncode:
         raise ValueError(
-            "The installer must match local main. Commit the configuration together first."
+            "The installer and identity.nix must match local main. Commit the configuration together first."
         )
     if subprocess.run(["sudo", "-n", "-v"], check=False).returncode:
         raise ValueError("Use the NixOS installer image with passwordless sudo.")
+    if (
+        not args.plain
+        and sys.stdin.isatty()
+        and sys.stdout.isatty()
+        and os.getenv("TERM", "dumb") != "dumb"
+    ):
+        app: Installer = Installer(lambda: interactive(app, args.host))
+        ui.screen = app
+        sys.exit(app.run())
     host = args.host or choose_host(hosts)
     ui.heading("Select drive")
     disk, identity = choose_disk()

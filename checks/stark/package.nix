@@ -1,6 +1,6 @@
 { pkgs, stark }:
 let
-  installed = import ../../modules/apps/stark/package.nix {
+  installed = import ../../modules/cli/stark/package.nix {
     inherit pkgs;
     checkout = pkgs.writeTextDir ".tack/pins.toml" "[inputs.core.installed]";
   };
@@ -9,10 +9,11 @@ pkgs.runCommand "stark-cli" { } ''
   export HOME=$TMPDIR
   ${pkgs.gitMinimal}/bin/git init -q checkout
   export NH_OS_FLAKE=checkout
-  PATH= ${stark}/bin/stark keep --help | grep -F -- '--resume'
-  PATH= ${stark}/bin/stark inspect home --help | grep -F 'clears,persistent'
+  # Re-enter the packaged CLI as sudo would, ignoring Python modules in the checkout.
+  echo 'raise RuntimeError("local module loaded")' > cli.py
+  ${pkgs.python3}/bin/python3 -I ${stark}/lib/stark --help > /dev/null
   if PATH= ${stark}/bin/stark inspect 2>error; then exit 1; fi
-  grep -F 'profiles.storage' error
+  grep -F 'modules/system/storage' error
   TERM=xterm-256color ${pkgs.python3.withPackages (ps: [ ps.pexpect ])}/bin/python3 - <<'PY'
   import pexpect, signal
 
@@ -23,7 +24,7 @@ pkgs.runCommand "stark-cli" { } ''
   cli.expect_exact("Resize to")
   cli.setwinsize(24, 80)
   cli.kill(signal.SIGWINCH)
-  cli.expect_exact("Persistence")
+  cli.expect_exact("1 Files")
   cli.send("q")
   cli.expect(pexpect.EOF)
   cli.close()

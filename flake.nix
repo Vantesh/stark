@@ -1,45 +1,47 @@
 {
-  description = "Stark NixOS configurations for x86-64 desktops and headless hosts";
-
   outputs =
-    args@{
-      self,
-      ...
-    }:
+    args@{ self, ... }:
     let
       pins = import ./.tack { overrides = args.tackOverrides or { }; };
-    in
-    pins.flake-parts.lib.mkFlake
-      {
-        specialArgs = { inherit pins; };
-        inputs = {
-          inherit self;
-          inherit (pins) home-manager nixpkgs;
-        };
-      }
-      {
-        imports = [
-          pins.flake-parts.flakeModules.modules
-          pins.flake-parts.flakeModules.touchup
-          ./flake/hosts.nix
-          ./flake/exports.nix
-          ./flake/dev.nix
-          ./profiles
-        ];
-        # Tack pins aren't in self.inputs, where flake-parts normally finds Nixpkgs.
-        perSystem =
-          {
-            system,
-            pkgs,
-            self',
-            ...
-          }:
-          {
-            _module.args.pkgs = pins.nixpkgs.legacyPackages.${system};
-            packages.stark = import ./modules/apps/stark/package.nix { inherit pkgs; };
-            packages.install = pkgs.callPackage ./installer { revision = self.rev or ""; };
-            apps.default.program = pkgs.lib.getExe self'.packages.install;
+      system = "x86_64-linux";
+      inherit (pins.nixpkgs) lib;
+      pkgs = pins.nixpkgs.legacyPackages.${system};
+      hosts =
+        if (builtins.readDir ./.).hosts == "symlink" then
+          throw "Cannot load hosts: hosts is a symlink."
+        else
+          import ./hosts {
+            inherit
+              pins
+              self
+              system
+              ;
           };
-        touchup.attr.modules.enable = false;
+      packages = {
+        stark = import ./modules/cli/stark/package.nix { inherit pkgs; };
+        install = pkgs.callPackage ./installer { revision = self.rev or ""; };
+        lez = import ./modules/cli/lez/package.nix { inherit pins pkgs; };
+        inherit (pkgs) sonora;
       };
+      dev = import ./checks/tooling.nix {
+        inherit
+          lib
+          pkgs
+          packages
+          ;
+        inherit pins hosts;
+      };
+    in
+    {
+      nixosConfigurations = hosts;
+      packages.${system} = packages;
+      apps.${system}.default = {
+        type = "app";
+        program = lib.getExe packages.install;
+        meta.description = "Install Stark or generate a host configuration";
+      };
+      checks.${system} = dev.checks;
+      formatter.${system} = dev.formatter;
+      devShells.${system} = dev.devShells;
+    };
 }

@@ -1,16 +1,25 @@
-{ profiles, pkgs, ... }:
+{
+  pkgs,
+  identity,
+  ...
+}:
 {
   imports = [
     ./hardware.nix
     ./monitors.nix
     ./power.nix
-    profiles.storage
-    profiles.desktop
-    profiles.personal
-    profiles.secrets
-    profiles.agents
+    ../../modules/system
+    ../../modules/cli
+    ../../modules/desktop
+    ../../modules/system/warp.nix
+    ../../modules/cli/opencode
+    ../../modules/system/secrets.nix
   ];
 
+  home-manager.users.${identity.login} = {
+    imports = [ ../../modules/desktop/noctalia/avatar.nix ];
+  };
+  # Match the labels on the installed disk.
   stark.diskId = "jarvis";
   system.stateVersion = "27.05";
   time.timeZone = "Africa/Nairobi";

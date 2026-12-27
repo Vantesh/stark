@@ -1,4 +1,5 @@
 {
+  identity,
   config,
   lib,
   pkgs,
@@ -6,24 +7,27 @@
 }:
 let
   greeter = config.services.displayManager.noctalia-greeter;
+  primaryWidth = 1920;
 in
 {
-  home-manager.users.${config.stark.user}.imports = [
-    (import ../../profiles/desktop/hyprland/dualDisplay.nix {
-      primary = {
-        output = "DP-1";
-        position = "auto-left";
-        mode = "highres";
-        scale = 1;
-      };
-      secondary = {
-        output = "eDP-1";
-        position = "auto-right";
-        mode = "preferred";
-        scale = 1;
-      };
-    })
-  ];
+  home-manager.users.${identity.login}.desktop.umbriel.output = {
+    DP-1 = {
+      workspaces = map toString (lib.range 1 9);
+      mode = "${toString primaryWidth}x1080@100";
+      position = [
+        0
+        0
+      ];
+      focus_at_startup = true;
+    };
+    eDP-1 = {
+      workspaces = [ "10" ];
+      position = [
+        primaryWidth
+        0
+      ];
+    };
+  };
 
   # Both displays are wired to Intel. Resolve the PCI path because wlroots splits on colons.
   services.greetd.settings.default_session.command = lib.mkIf greeter.enable (

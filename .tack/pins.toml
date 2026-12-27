@@ -23,9 +23,6 @@ tag = "v{version}"
 [inputs.core.preservation]
 url = "gh:nix-community/preservation"
 
-[inputs.core.flake-parts]
-url = "gh:hercules-ci/flake-parts"
-
 [inputs.core.home-manager]
 url = "gh:nix-community/home-manager/master"
 
@@ -99,7 +96,6 @@ recomposable = true
 
 [inputs.desktop.sonora]
 url = "gh:sonorahq/sonora/stable"
-exclude_follow = ["nixpkgs"]
 
 [inputs.tooling.lez-x86_64]
 url = "https://github.com/fxrdhan/lez/releases/download/{tag}/lez_x86_64-unknown-linux-musl.tar.gz"

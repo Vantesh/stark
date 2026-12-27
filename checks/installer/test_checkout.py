@@ -1,6 +1,5 @@
 import json
 import os
-import re
 import shlex
 import subprocess
 from pathlib import Path
@@ -8,6 +7,19 @@ from pathlib import Path
 import pytest
 
 from installer.hosts import valid_host
+
+
+def commit(installer, message):
+    installer.run(
+        "git",
+        "-c",
+        "user.email=test@example.org",
+        "-c",
+        "user.name=Test",
+        "commit",
+        "-qam",
+        message,
+    )
 
 
 def write_host(host):
@@ -19,6 +31,15 @@ def write_host(host):
 def test_host_discovery_requires_a_complete_local_host(tmp_path):
     host = tmp_path / "atlas"
     write_host(host)
+    assert valid_host(host)
+    policy = host / "persist.json"
+    policy.symlink_to("absent")
+    assert not valid_host(host)
+    policy.unlink()
+    policy.mkdir()
+    assert not valid_host(host)
+    policy.rmdir()
+    policy.write_text("{}")
     assert valid_host(host)
     (tmp_path / "link").symlink_to(host)
     assert not valid_host(tmp_path / "link")
@@ -40,11 +61,10 @@ def saved_host(installer, tmp_path, monkeypatch):
     installer.run("git", "init", "-qb", "main")
     saved = Path("hosts/orion")
     write_host(saved)
+    Path("identity.nix").write_text("{}")
     Path(".gitignore").write_text("*.ignored\n")
     installer.run("git", "add", ".")
-    installer.run(
-        "git", "-c", "user.email=test@example.org", "-c", "user.name=Test", "commit", "-qm", "main"
-    )
+    commit(installer, "main")
 
     # Like a Git-backed flake, include tracked files with their working-tree contents.
     real_output = installer.seed.output
@@ -65,10 +85,21 @@ def saved_host(installer, tmp_path, monkeypatch):
     return saved
 
 
-@pytest.mark.parametrize("change", ["modified", "staged", "untracked"])
-def test_checkout_rejects_selected_host_changes(installer, saved_host, change):
+@pytest.mark.parametrize("change", ["modified", "staged", "untracked", "advanced"])
+def test_checkout_rejects_selected_host_changes(installer, saved_host, change, monkeypatch):
     name = "extra.nix" if change == "untracked" else "hardware.nix"
-    (saved_host / name).write_text("changed")
+    if change == "advanced":
+        run = installer.run
+
+        def advance(*args):
+            run(*args)
+            if args[1] == "clone":
+                (saved_host / name).write_text("changed")
+                commit(installer, "advance")
+
+        monkeypatch.setattr(installer, "run", advance)
+    else:
+        (saved_host / name).write_text("changed")
     if change == "staged":
         installer.run("git", "add", saved_host)
     with (
@@ -86,10 +117,18 @@ def test_checkout_accepts_unrelated_and_ignored_changes(installer, saved_host):
         assert valid_host(clone / saved_host)
 
 
+def test_install_rejects_changed_identity(installer, saved_host, monkeypatch):
+    monkeypatch.setattr(installer, "ROOT", Path.cwd())
+    monkeypatch.setattr("sys.argv", ["install", "--host", saved_host.name])
+    monkeypatch.setattr(installer, "check_install_prerequisites", lambda: None)
+    Path("identity.nix").write_text('{ login = "sam"; }')
+    with pytest.raises(ValueError, match=r"identity\.nix"):
+        installer.main()
+
+
 def test_generate_host_stops_before_installation(installer, saved_host, monkeypatch, capsys):
     monkeypatch.setattr(installer, "ROOT", Path.cwd())
     monkeypatch.setattr("sys.argv", ["install", "--generate", "atlas"])
-    monkeypatch.setattr("builtins.input", lambda _: "sam-dev")
     monkeypatch.setattr(
         installer, "check_install_prerequisites", lambda: pytest.fail("Started installation")
     )
@@ -108,10 +147,13 @@ def test_generate_host_stops_before_installation(installer, saved_host, monkeypa
     assert output("git", "ls-files", "hosts/atlas").splitlines() == [
         "hosts/atlas/default.nix",
         "hosts/atlas/hardware.nix",
+        "hosts/atlas/persist.json",
     ]
-    config = Path("hosts/atlas/default.nix").read_text()
-    assert 'stark.user = "sam-dev";' in config
-    assert re.search(r'stark.diskId = "[0-9a-f]{16}";', config)
+    assert valid_host(Path("hosts/atlas"))
+    assert json.loads(Path("hosts/atlas/persist.json").read_text()) == {
+        "directories": {},
+        "files": {},
+    }
 
 
 def test_checkout_uses_main_plus_new_host_and_never_overwrites(

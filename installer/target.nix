@@ -1,8 +1,8 @@
 disk: rootMountPoint: ramGiB: host:
 let
   inherit (host) lib;
-  swapGiB =
-    if host.config.systemd.sleep.settings.Sleep.AllowHibernation then ramGiB else lib.min 8 ramGiB;
+  hibernate = host.config.systemd.sleep.settings.Sleep.AllowHibernation;
+  swapGiB = if hibernate then ramGiB else lib.min 8 ramGiB;
   # Disko reopens devices by partition label, mapper name and LV name.
   checkDevice = path: types: label: ''
     chain=$(lsblk -Jsl -o TYPE,MAJ:MIN,DISK-SEQ,PARTLABEL ${lib.escapeShellArg path})
@@ -66,7 +66,7 @@ let
     ];
   };
   inherit (installation) config;
-  inherit (config.stark) user;
+  user = host._module.specialArgs.identity.login;
   inherit (config.system.build) toplevel destroyFormatMount;
   # Disko wipes before preCreateHook. Reserve stdin for the LUKS hook alone.
   guarded = host.pkgs.writeShellScript "stark-disko" ''
@@ -98,14 +98,19 @@ let
 in
 assert
   host.options ? disko && host.config.preservation.enable
-  || throw "The Stark installer requires profiles.storage in the host imports.";
+  || throw "The Stark installer requires modules/system/storage in the host imports.";
 assert
   installation.options.disko.devices.files == [ (toString ../modules/system/storage/disk.nix) ]
   || throw "Only the Stark layout can own Disko devices";
+assert
+  builtins.elem (toString ../modules/system/sudo.nix) installation.options.security.sudo-rs.enable.files
+  || throw "Keep modules/system/sudo.nix enabled to verify administrator access before installation.";
 assert main.device == disk && config.disko.rootMountPoint == rootMountPoint;
 assert config.environment.etc."stark/system-state.json".text == builtins.toJSON manifest;
 {
-  inherit user manifest;
+  inherit user manifest hibernate;
+  desktop = host.config.programs.umbriel.enable;
+  homeName = baseNameOf config.users.users.${user}.home;
   checkout = lib.removePrefix "/persist${
     config.users.users.${user}.home
   }/" config.home-manager.users.${user}.lib.stark.checkout;
