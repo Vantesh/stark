@@ -2,41 +2,37 @@ system:
   - changed-files:
       - any-glob-to-any-file:
           - flake.nix
-          - flake/{hosts,exports}.nix
-          - profiles/{default,system,personal}.nix
+          - identity.nix
+          - hosts/default.nix
           - hosts/*/*.nix
-          - modules/*.nix
-          - modules/system/!(homeState|preservation|backups|secrets|sudo|ssh).nix
-          - checks/exports.nix
+          - modules/system/*.nix
 installer:
   - changed-files:
       - any-glob-to-any-file: [installer/**, checks/installer/**]
 storage:
   - changed-files:
       - any-glob-to-any-file:
-          - flake/keep.nix
+          - modules/system/storage/**
+          - identity.nix
           - hosts/*/persist.json
-          - profiles/storage.nix
-          - modules/system/{storage/**,homeState.nix,preservation.nix,backups.nix}
+          - modules/system/home-manager.nix
           - checks/{home,storage}/**
 security:
   - changed-files:
-      - any-glob-to-any-file: [secrets/**, 'modules/system/{secrets,sudo,ssh}.nix']
+      - any-glob-to-any-file: [identity.nix, secrets/**, 'modules/system/{user,sudo,secrets,ssh,warp}.nix', modules/cli/git.nix]
 desktop:
   - changed-files:
-      - any-glob-to-any-file: [profiles/desktop.nix, modules/desktop/**, 'assets/{default.nix,workbench.svg}', 'checks/apps/{desktop,noctalia,themes}.nix']
+      - any-glob-to-any-file: [modules/desktop/**, 'assets/{default.nix,workbench.svg}', 'checks/apps/{noctalia,themes,zed}.nix']
 apps:
   - changed-files:
       - any-glob-to-any-file:
-          - profiles/{shell,apps,agents}.nix
-          - modules/agents/**
           - checks/agents/**
-          - modules/apps/!(stark)/**
-          - modules/apps/*.nix
-          - checks/apps/!(desktop|noctalia|themes).nix
+          - modules/cli/!(stark)/**
+          - modules/cli/*.nix
+          - checks/apps/shell.nix
 stark:
   - changed-files:
-      - any-glob-to-any-file: [modules/apps/stark/**, checks/stark/**]
+      - any-glob-to-any-file: [modules/cli/stark/**, checks/stark/**]
 tooling:
   - changed-files:
       - any-glob-to-any-file:
@@ -47,7 +43,7 @@ tooling:
           - .gitignore
           - .gitattributes
           - pyproject.toml
-          - flake/dev.nix
+          - checks/tooling.nix
   # Registering a feature check alongside its tests doesn't change the harness.
   - changed-files:
       - any-glob-to-all-files: [checks/default.nix]

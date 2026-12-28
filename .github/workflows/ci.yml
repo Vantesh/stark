@@ -33,7 +33,8 @@ jobs:
             exec nix build -L --no-link .#checks.x86_64-linux.{links,actionlint,gitleaks}
           fi
 
-          nix flake check -L
+          # Includes every discovered host and the synthetic headless and desktop configurations.
+          nix flake check -L --keep-going
           package=nixosConfigurations.jarvis.config.services.fprintd.package
           if ! previous=$(nix eval --raw "git+file://$PWD?rev=$BASE#$package.outPath") ||
               [[ $previous != "$(nix eval --raw ".#$package.outPath")" ]]; then
