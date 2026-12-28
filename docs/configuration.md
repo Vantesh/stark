@@ -3,106 +3,118 @@
 > *“If this is gonna be my workstation, I want it well-lit.”*<br>
 > — Tony Stark, *Iron Man* (2008)
 
-## Hosts
+Edit `hosts/NAME/default.nix` for one machine. Keep `./hardware.nix`,
+`stark.diskId` and the original `system.stateVersion`.
 
-The [installer](installation.md#choose-a-host) generates a desktop host.
-For a headless machine, change the imports in `hosts/<hostname>/default.nix`:
+## Modules
+
+A headless host needs these imports:
 
 ```nix
 imports = [
   ./hardware.nix
-  profiles.storage
-  profiles.shell
+  ../../modules/system
+  ../../modules/cli
 ];
 ```
 
-Keep `hardware.nix` and the original `system.stateVersion` across upgrades.
+Add any of these to the same list:
 
-### Hostnames and partition labels
-
-The host directory name sets the hostname. Use up to 63 lowercase letters,
-digits and hyphens. Start with a letter and don’t end with a hyphen.
-**Don’t rename an installed storage host.** The next build would look for
-partition labels that don’t exist.
-
-### Installation identity
-
-Set `stark.user` to the only normal login. Keep mutable users, Shadow and
-password-authenticated `sudo` enabled. Each username must match its key
-under `users.users`. Set the login password in the installer, not in Nix.
-The root password is locked.
-
-With `profiles.storage`, **don’t change the login name or UID**: they must
-match the [saved home and cache](recovery.md#inspect-and-back-up-files).
-Change your password with `passwd`; it survives reboots, rebuilds and rollbacks.
-If saving fails, the new password can work until reboot while the old one
-remains on disk. Check that `/persist` is writable and run `passwd` again
-with the new password before restarting.
-Only the login password persists. Administrative changes such as `passwd -l`
-and password expiry settings reset on reboot.
-
-## Profiles
-
-Every host includes the [system profile](../profiles/system.nix). Select
-the others in `imports`:
-
-| Profile | Use it for |
+| Import | Effect |
 | --- | --- |
-| [`profiles.shell`](../profiles/shell.nix) | A command-line environment without a desktop |
-| [`profiles.desktop`](../profiles/desktop.nix) | A graphical session, including the shell |
-| [`profiles.agents`](../profiles/agents.nix) | OpenCode and its skills |
-| [`profiles.personal`](../profiles/personal.nix) | Login and signing identity, plus WARP, avatar and shortcuts on desktops |
-| [`profiles.secrets`](../modules/system/secrets.nix) | [Encrypted secrets](secrets.md) for the configured user |
-| [`profiles.storage`](../profiles/storage.nix) | The [encrypted layout and persistence policy](storage.md) used by the installer |
+| `../../modules/desktop` | Umbriel, Noctalia and graphical apps |
+| `../../modules/system/warp.nix` | WARP service and a widget if Noctalia is running |
+| `../../modules/system/secrets.nix` | Encrypted credentials. [Set up the host key](security.md#host-key) and encrypt each secret first. |
 
-For a new host with a custom disk layout, omit `profiles.storage`, define
-your mounts and use the [NixOS installation tools](https://nixos.org/manual/nixos/stable/#sec-installation-manual).
-Use `nixos-install --no-root-password` and set your login password before
-rebooting. For example, with the system mounted at `/mnt` and `stark.user`
-set to `alice`, run `sudo nixos-enter --root /mnt -c 'passwd alice'`.
-The Stark installer requires `profiles.storage`.
+WARP starts on demand. On headless hosts use `systemctl start cloudflare-warp`
+or `systemctl stop cloudflare-warp`.
 
-### Disable an app
+## Apps
 
-Optional apps are on by default. Find the name in the profile’s app list
-and add `apps.NAME = false;` to the host’s `default.nix`. For example,
-`apps.atuin = false;` disables shell history and agent thread capture by Atuin.
-`apps.opencode = false;` disables OpenCode and its managed skills independently.
-Task plans live in `.tmp/tasks` in each worktree.
+Before disabling an app, close it, back up its data and check `stark inspect home`.
 
-[Save temporary data](storage.md#before-rebooting) before you
-[rebuild](maintenance.md#rebuild). After rebooting, `stark inspect stale`
-lists saved data left behind under `/persist`.
+Edit `modules/cli/default.nix` or `modules/desktop/default.nix` for all hosts
+that import them. For one host, add imports or use `disabledModules` at the
+same level as the original import. This example adds OpenCode and drops
+LocalSend (NixOS) and Btop (Home Manager):
 
-## Git identity
+```nix
+{ identity, ... }: {
+  imports = [
+    ./hardware.nix
+    ../../modules/system
+    ../../modules/cli
+    ../../modules/desktop
+    ../../modules/cli/opencode
+  ];
+  disabledModules = [ ../../modules/desktop/localsend.nix ];
+  home-manager.users.${identity.login}.disabledModules = [ ../../modules/cli/btop.nix ];
+  # Keep the rest of your host settings here.
+}
+```
+
+- LocalSend opens TCP and UDP port 53317.
+- OpenCode plugins need registry access on first use and uncached updates.
+- Btop works headless. Cava uses the desktop theme.
+- Replacing Kitty? Set `xdg.terminal-exec.settings.default` in Home Manager
+  to the new terminal’s desktop ID. Test the scratchpad and update window
+  before removing Kitty. Both pass terminal-specific launch options.
+
+## Host settings
+
+Set `time.timeZone` and other options alongside `stark.diskId`. For a separate
+file, import `./power.nix` and run `git add -N hosts/NAME/power.nix`.
+
+For the Jarvis avatar, add `{ identity, ... }:` before the host’s attribute
+set and put this inside it:
+
+```nix
+home-manager.users.${identity.login}.imports = [ ../../modules/desktop/noctalia/avatar.nix ];
+```
+
+## Git
 
 > *“I am Iron Man.”*<br>
 > — Tony Stark, *Iron Man* (2008)
 
-Use `git config --global` for your [name and email](installation.md#save-a-new-host)
-and other personal settings. Leave the managed `~/.config/git/stark` alone.
-New configurations include it automatically. If `~/.config/git/config`
-already exists, include it there:
+All CLI hosts use `identity.nix`. Set `name` and `email` for commits.
+`githubLogin` selects which GitHub account’s HTTPS URLs Git rewrites to SSH.
+Set `sshPublicKey` to sign commits by default, or omit it for unsigned
+commits. Keep the private key out of Git.
+
+Use `git config --global` for local overrides. If you restored
+`~/.config/git/config`, check that it includes Home Manager’s defaults:
 
 ```ini
 [include]
     path = stark
 ```
 
-### Share an identity across hosts
+```sh
+ssh-add -l
+git config --show-origin --get user.email
+git config --show-origin --get commit.gpgsign
+```
 
-Before importing `profiles.personal`, replace the login, Git identity,
-GitHub username and **public** SSH key in [personal.nix](../profiles/personal.nix).
-The profile enables commit signing and SSH for your GitHub repositories.
-A host’s `stark.user` overrides the profile default. Check `ssh-add -l`
-for the signing key.
+## Password
 
-On personal desktops, the Noctalia widget starts Cloudflare WARP on demand,
-Super+F2 opens Hyprbinds, and the avatar follows the wallpaper palette.
-Set `services.cloudflare-warp.enable` to `false` to disable WARP or to `true`
-to enable it on a headless host.
+Root is locked. Run `passwd` for your login and `sudo` password. All
+generations use `/persist/etc/login`. If saving fails, check that `/persist`
+is writable and repeat `passwd` before rebooting.
 
-## Jarvis
+## Renames
 
-Run `stark update fingerprint` to update the [fingerprint pins](../.tack/pins.toml)
-together. [Build the patched driver](../checks/README.md#running-tests) before deploying.
+Finish pending restores and save temporary files first. **Keep the disk ID,
+UID and subordinate IDs unchanged.**
+
+- **Hostname:** `git mv` the host directory and `secrets/recipients/NAME.pub`
+  if present. Use `sudo nixos-rebuild boot --flake .#NEW_NAME` for the first build.
+- **Login:** Changing `identity.nix` affects every host. `/home/<login>` and
+  its backing directory change too. Back up and migrate offline or reinstall
+  before booting with the new login.
+
+## Rebuild
+
+Follow the [rebuild steps](maintenance.md#rebuild). After removing an app,
+use `stark inspect stale` to find unclaimed data. Compare it with your
+backup before deleting anything.

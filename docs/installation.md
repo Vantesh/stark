@@ -1,108 +1,145 @@
-# Installation
+# Install Stark
 
 > [!WARNING]
-> **Installation erases the selected drive**, including snapshots and TPM
-> unlock tokens. Verify your backup on another drive. Include any
-> [Secure Boot signing keys](secure-boot.md#back-up-signing-keys) and the
-> host's age key (`/var/lib/nix-secrets/key.txt`) if present.
+> **The installer erases the entire drive**, including snapshots and TPM
+> unlock tokens. Verify your backup on another drive first. Include
+> `/var/lib/sbctl` and `/var/lib/nix-secrets/key.txt` if present.
+
+Use `stark boot` to update an existing system. Reinstalling from a saved
+host restores only its configuration.
 
 ## Requirements
 
-- An x86-64 machine with UEFI, internet access and a [NixOS installer USB](https://nixos.org/download/).
-- A standalone drive with at least 52 GiB plus [swap](storage.md#swap-and-hibernation).
-  This includes a 5 GiB EFI partition and 47 GiB for the system and installation
-  headroom. Builds can need more space when binary caches are unavailable.
-  Decide whether you need hibernation before installing; rebuilds don’t resize swap.
-- Use [Stark’s disk layout](storage.md#disk-layout). For custom mounts,
-  follow the [manual installation notes](configuration.md#profiles).
+- A standalone drive with a persistent ID. Never select a member of an array,
+  LVM group or ZFS pool.
+- 52 GiB (5 GiB EFI + 47 GiB system) plus swap. Leave room for builds.
+- Swap matches RAM rounded up to whole GiB, capped at 8 GiB unless you enable
+  hibernation. With 32 GiB RAM, allow 60 GiB total or 84 GiB for hibernation.
 
-## Boot from USB
+Disconnect unrelated drives and all ZFS volumes. Disko can disable ZFS swap.
+Every visible Btrfs filesystem must be on a single device.
 
-Disable Secure Boot, boot the USB in UEFI mode and connect to the internet.
-If reinstalling, leave the encrypted drive locked.
+1. Boot the [minimal x86-64 NixOS USB](https://nixos.org/download/) in UEFI mode with Secure Boot off.
+2. Connect to the internet (`nmtui` for Wi-Fi).
+3. Leave the target unmounted and locked if encrypted. Keep `pool` and `cryptroot` free.
 
-Don’t select a member of an array, LVM group or ZFS pool, even if the
-other drives are disconnected. Visible Btrfs filesystems must be single-device.
+## Names
 
-Disconnect unrelated drives and ZFS volumes before installing. Disko can
-disable swap on unrelated ZFS volumes, so Stark refuses to run with any
-present. Keep the selected drive connected and the names `pool` and
-`cryptroot` free throughout installation.
+Replace `friday` and `tony` in examples with your hostname and login.
+All hosts share the login in `identity.nix`.
 
-## Start the installer
+- **Hostname:** 1–63 lowercase letters, digits or hyphens. Start with a letter. No trailing hyphen.
+- **Login:** 1–31 lowercase letters, digits, underscores or hyphens. Start with a letter or underscore. `root` is reserved.
 
-On the official NixOS minimal ISO:
+## Installer
+
+Run as the live user with passwordless sudo. LocalSend opens TCP and UDP
+port 53317 on all networks. Atuin records shell history and agent threads.
+To change those defaults or use your own identity, [use a checkout](#local-checkout).
+
+### Quick install
 
 ```sh
 nix --experimental-features 'nix-command flakes' run github:Vantesh/stark
 ```
 
-With flakes and `nix-command` enabled:
+Choose **Configuration → New machine**, enter a hostname and select desktop
+or headless. Enable hibernation here if needed. This uses the author’s login
+and Git identity from `main`.
+
+Use the arrow keys and Enter to select, Esc to go back, F2 for logs and
+Ctrl+Q to quit before formatting. For serial consoles, append `-- --plain`
+to the command above.
+
+### Local checkout
+
+For a reinstall, clone the repository with your saved host on `main`.
 
 ```sh
-nix run github:Vantesh/stark
+export NIX_CONFIG="experimental-features = nix-command flakes"
+git clone --branch main https://github.com/Vantesh/stark.git stark
+cd stark
 ```
 
-## Choose a host
+**Saved host:** Check the login, UID, hardware and disk layout in `identity.nix`
+and `hosts/friday/`. Skip `--generate`.
 
-Select a saved host that matches your hardware and identity, or enter `n`
-to create a desktop host. Choose a permanent [hostname](configuration.md#hostnames-and-partition-labels)
-and [login name](configuration.md#installation-identity).
+**New host:** Edit `identity.nix` and commit it to local `main` before generating the host:
 
-### Customize before installing
+```sh
+nix run . -- --local . --generate friday
+```
 
-To install from a trusted local checkout, enable flakes and use `main`.
-Commit existing changes you want to install. Only the new host is included
-without a commit.
+Edit `hosts/friday/default.nix`. Keep `./hardware.nix`, `../../modules/system`,
+`../../modules/cli`, `stark.diskId` and the original `system.stateVersion`.
 
-1. Run `nix run . -- --local . --generate friday`.
-2. [Edit the host](configuration.md#hosts) in `hosts/friday/`. Run
-   `git add -N PATH` for any extra files you create.
-3. Run `nix run . -- --local . --host friday`.
+| Option | Change |
+| --- | --- |
+| Headless | Remove `../../modules/desktop` |
+| Disable LocalSend | `disabledModules = [ ../../modules/desktop/localsend.nix ];` |
+| Disable Atuin | `disabledModules = [ ../../modules/cli/atuin.nix ];` |
+| Hibernation | `systemd.sleep.settings.Sleep.AllowHibernation = true;` (rebuilds won’t resize swap) |
 
-## Install the system
+The installer reads local `main` plus the new host directory. Run
+`git add -N PATH` for extra files there. The installer already marks generated
+files for Git. Commit all other edits, including saved host changes, to `main`.
 
-1. Select the drive.
-2. Enter your login password and confirm it.
-3. Check the **model, serial number, size and drive ID**. Type `ERASE` to
-   confirm that Stark can erase the entire drive.
-4. Enter the LUKS passphrase twice. Stark rechecks the drive before erasing it.
-   You’ll use the passphrase to unlock the drive.
+```sh
+nix run . -- --local . --host friday
+```
 
-If installation stops after formatting starts, [inspect the drive](recovery.md#inspect-from-a-live-usb)
-before retrying.
+## Drive
+
+1. Choose **Storage** and select a whole drive.
+2. Choose **Review installation**. Check the login, hostname, drive ID,
+   model, serial, size and partitions.
+3. Set the login password (also used for `sudo`) and LUKS passphrase.
+   You’ll need the passphrase at boot.
+4. **Type `ERASE` only if everything matches.** In `--plain` mode the
+   passphrase prompt comes after this step.
+5. Wait for **Installation complete**. The bootloader can appear before the
+   installer saves the checkout and login.
+
+If formatting may have started, **don’t retry**. See [Interrupted installation](recovery.md#interrupted-installation).
 
 ## First boot
 
-After installation succeeds, run `sudo reboot` with Secure Boot **off**.
-Remove the USB as the machine restarts. Unlock the drive and log in.
-Use your login password for `sudo`. Keep the checkout at `~/Projects/stark`.
-
-For [recovery](recovery.md#identify-the-drive), save the drive model and
-serial number **off this machine**, along with the UUID of the `crypto_LUKS`
-partition directly above `cryptroot`:
+Run `sudo reboot`, remove the USB and leave Secure Boot off. Unlock LUKS
+and log in. On the desktop, `Super+Return` opens a terminal.
 
 ```sh
+systemctl --failed
 lsblk -o NAME,PATH,MODEL,SERIAL,SIZE,FSTYPE,UUID,MOUNTPOINTS
+stark inspect home --filter persistent
 ```
 
-Before rebuilding, [restore the age key](secrets.md#restore-the-private-age-key)
-if using `profiles.secrets` and [prepare signing keys](secure-boot.md)
-if using Lanzaboote. Jarvis requires both.
+Record the model, serial and `crypto_LUKS` UUID of `cryptroot`’s parent on
+another device. Save work in the listed durable directories.
 
-Restore personal folders and [application data](recovery.md#restore-application-data).
+### New host
 
-### Save a new host
-
-The new host is staged in the installed checkout. Unless you configured a
-[shared identity](configuration.md#share-an-identity-across-hosts), set your
-Git identity before committing:
+Check [your Git identity](configuration.md#git) and staged files. If you
+used the upstream identity, set your own in `identity.nix` and rebuild first.
 
 ```sh
-git config --global user.name "Your Name"
-git config --global user.email "you@example.org"
-
-cd ~/Projects/stark
+cd "$NH_OS_FLAKE"
+git var GIT_AUTHOR_IDENT
+git status
 git diff --cached
 git commit -m "feat(hosts): add friday"
 ```
+
+Check `git remote -v` before pushing to your repository. Otherwise back up
+the checkout on a separate drive.
+
+### Reinstall
+
+**Restore keys before the next deployment.** Only the first generation
+skips secret decryption and boot signing.
+
+- **Secrets:** [Restore the original age key](security.md#host-key).
+- **Lanzaboote:** [Restore signing keys and verify boot entries](security.md#secure-boot). Re-enroll TPM2 after verifying Secure Boot.
+- **App data:** Close apps and back up new files. Check `findmnt -T PATH`
+  before restoring. Never restore to tmpfs. Restore profiles and keyrings together.
+
+Run `stark build`. Check decryption and boot signatures separately.
