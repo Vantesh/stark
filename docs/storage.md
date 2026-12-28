@@ -1,132 +1,119 @@
-# Storage and persistence
+# Storage
 
-With [`profiles.storage`](../profiles/storage.nix), **home resets on reboot**.
-`~/Projects/demo` survives. `~/demo` does not.
+## Persistence
 
-## Disk layout
+`/` resets at boot. Run `stark inspect home --filter persistent` as your user
+and save work in `durable` paths. This checks current mounts. If `stark list`
+shows a different generation for the next boot, its rules may differ.
 
-`/boot` is unencrypted. The LUKS2 partition holds swap (`/dev/pool/swap`)
-and the Btrfs filesystem (`/dev/pool/root`). Both partition labels depend
-on the [hostname](configuration.md#hostnames-and-partition-labels).
+Filters for `stark inspect home --filter NAME`:
 
-`/home` and `/tmp` share the root tmpfs. Its default limit is half of RAM.
-Unpersisted files there and in `/run` disappear on reboot.
-These six Btrfs subvolumes stay on disk:
-
-| Mount | Subvolume | Contents |
-| --- | --- | --- |
-| `/persist` | `@persist` | Personal folders, Trash, login hash, ID allocations, machine ID, keys and declared service and app data |
-| `/nix` | `@nix` | Nix store and system generations |
-| `/var/tmp` | `@tmp` | [Temporary work](#choose-a-work-directory) |
-| `/var/log` | `@log` | [Logs from previous boots](maintenance.md#read-previous-logs) |
-| `/var/cache` | `@cache` | System caches and the user’s `~/.cache` |
-| `/.snapshots` | `@snapshots` | [Local snapshots](#local-snapshots), accessible only to root |
-
-Keep the login home at `/home/<user>` with mode `0700`. If startup stops
-on a mount, ownership or missing file check, [inspect the drive from USB](recovery.md#inspect-from-a-live-usb).
-
-## What survives a reboot
-
-NixOS recreates accounts and groups from your configuration using the ID
-allocations in `/var/lib/nixos`. Declare group membership in Nix. Use
-[`passwd`](configuration.md#installation-identity) to change the login
-password. Its hash is stored in `/persist/etc/login`, readable only by root.
-
-Keep personal folders such as `Downloads` and `Projects` at their default
-locations. They survive along with `~/.ssh`, declared app data and `~/.cache`.
-Other files in home disappear unless they’re recreated at login or boot.
-
-`~/Projects` and `$XDG_PROJECTS_DIR` show the same files. Use the XDG
-paths for Trash and moves between personal folders without copying.
-
-In `stark`, press `Tab` to switch between **Clears on reboot** and
-**Persists**. If **Unverified** appears, run `stark inspect`.
-
-| Label | What happens on reboot |
+| Filter | What to check |
 | --- | --- |
-| `generated` | Home Manager or Noctalia recreates the file or link. |
-| `durable` | Saved under `/persist` and included in snapshots. |
-| `disposable` | Deleted. Save a copy before rebooting. |
-| `cache` | Kept outside snapshots. |
-| `link`, `unreadable`, `unverified` | Inspect manually. |
+| `clears` | `disposable` files disappear on reboot |
+| `persistent` | `durable` data lives under `/persist` and gets snapshots. `cache` survives without snapshots. |
+| `pending` | Backups waiting for activation or restore |
+| `generated` | Managed links and generated files. Read-only in Stark. |
+| `unverified` | Inspect links, unreadable paths and unexpected mounts manually |
 
-Save any `kdeglobals` preferences manually. The desktop also writes to this
-file; Keep won’t accept it and it resets on reboot.
+Save custom `kdeglobals` preferences separately. `stark keep` can’t separate them from Noctalia colors.
 
-**Don’t clear `/var/cache` wholesale.** It includes `~/.cache`, which may
-hold offline app data that snapshots don’t cover.
+## `stark keep`
 
-## Keep application data
+**Keep the app closed until you finish restoring.** Changes after the backup
+will be lost. `stark keep` accepts unmanaged paths under `~/.config`,
+`~/.local/share` and `~/.local/state`.
 
-Keep accepts unmanaged paths under `~/.config`, `~/.local/share` and
-`~/.local/state` for the host’s `stark.user`. Each part of the selected path
-may contain only ASCII letters, digits, `.`, `_`, `+` and `-`. Keep rejects
-symlinks in the path or anywhere inside a selected directory. Back up
-unsupported data manually before rebooting.
+- Use only ASCII letters, digits, `.`, `_`, `+` and `-` in each path component.
+- `stark keep` rejects existing destinations under `/persist` and symlinks
+  anywhere along or inside the selected path.
+- Back up unsupported data before rebooting.
 
-Keep won’t reuse an existing path under `/persist`.
-If `hosts/<host>/persist.json` is missing, create
-it with `{"directories":{},"files":{}}` and add it to Git first.
+### Host file
 
-1. Close the app. In **Clears on reboot**, select paths with `Space` and
-   press `Enter` to review. Or run `stark keep .local/share/luciole/scripts`
-   to save file manager scripts. Add `--dry-run` to preview.
-2. Confirm the backup and the changes to `persist.json`. Keep the app closed:
-   changes made after the backup won’t be restored.
-3. Review `persist.json`, run `stark boot` and reboot. Commit the file
-   to keep the policy across checkouts.
-4. Before opening the app, press `R` in **Persistence** or run `stark keep --resume`.
-   Confirm the restore. If it stops, [recover from the retained backup](recovery.md#restore-application-data).
+The installer creates `hosts/NAME/persist.json`. **Keep existing entries.**
+Only if the file is missing, create it with these contents and run
+`git add hosts/NAME/persist.json`:
 
-## Declare application state
-
-**Stop the app and back up its data outside the temporary directories
-first.** Declaring a path doesn’t move existing files.
-
-Declare the directory the app writes to in its Home Manager module:
-
-```nix
-persist.directories = [ "${config.xdg.dataHome}/NAME" ];
+```json
+{"directories":{},"files":{}}
 ```
 
-Persist the directory if the app replaces files by renaming them. Use
-`persist.files` for a file it updates in place. Both [options](../modules/system/homeState.nix)
-take non-overlapping absolute paths below `~/.config`, `~/.local/share`
-or `~/.local/state`.
-Neither changes a host without `profiles.storage`.
+### Backup
 
-Run `stark boot` and reboot. Check `findmnt -T ~/.local/share/NAME`
-before [restoring the data](recovery.md#restore-application-data).
+Run `stark` and open **Files → Temporary**:
 
-## Before rebooting
-
-Copy files you need from temporary filesystems to a folder such as `~/Documents`.
-
-| Command | What to look for |
+| Key | Action |
 | --- | --- |
-| `stark inspect home --filter clears` | Files that reset on reboot. Run as your user. |
-| `stark inspect home --filter persistent` | Verified personal folders, app data and caches. |
-| `stark inspect root` | Regular files on `/`, including boot-generated files. Check `/home`, `/tmp` and other mounts separately. |
-| `stark inspect persist` | Required mounts, login hash path, keys and declared service and home paths. |
-| `stark inspect stale` | Unclaimed data under `/persist`. **Unclaimed doesn’t mean safe to delete.** |
+| `Space` | Add `[+]` or drop `[-]` a choice |
+| `Enter` twice | Review, then save. `Esc` in the review returns to editing. |
+| `x` | Clear all choices, including hidden results. Review and save to apply. |
+| `Esc` in the unfiltered list | Undo unsaved edits |
 
-Use `findmnt -T PATH` to investigate a mount mismatch.
+Saved choices `[x]` stay **Pending** until reboot. Dropping one leaves the
+original in place until then. **Kept** files are unaffected.
 
-## Local snapshots
+Or preview permissions and back up from the shell:
 
-[Restore files](recovery.md#restore-files-from-a-snapshot) from hourly snapshots
-of `/persist`. Keep a backup on another drive: snapshots can’t protect against disk loss.
-Automatic pruning keeps the latest snapshot and the first in each of the last three
-hours, seven days and two weeks, including the current period. Missed runs leave gaps;
-retention doesn’t limit disk usage.
+```sh
+stark keep --dry-run .local/share/luciole/scripts
+stark keep .local/share/luciole/scripts
+```
 
-To keep a snapshot outside automatic pruning:
+### Restore
+
+1. Review and commit `persist.json`. It contains paths and permissions, not file contents.
+2. Run `stark boot`. Repeat if you edit the choices after building.
+3. Save temporary work and reboot.
+4. Before opening the app, press `R` in **Files** or run `stark keep --resume`. Confirm the restore to verified mounts.
+
+Earlier backups remain beside `pending` as `previous-*`. If interrupted,
+[check the backup](recovery.md#app-data) before retrying.
+
+## Removing paths
+
+1. Close the app and back up the path.
+2. Remove its entry from `directories` or `files` in `persist.json`. Keep both JSON objects.
+3. Run `stark boot` and reboot. Use `stark inspect stale` to find the old copy under `/persist`.
+4. Compare with the backup before deleting anything. To undo, restore the entry and original mode, rebuild and reboot before reopening the app.
+
+## App modules
+
+**Close the app and back up its data first.** A new mount hides existing
+files without moving them. Put the rule in the app’s NixOS module to apply
+it on every host that imports the app:
+
+```nix
+{ config, identity, ... }:
+{
+  preservation.preserveAt."/persist".users.${identity.login}.directories = [
+    { directory = "${config.lib.stark.xdg.dataHome}/luciole/scripts"; mode = "0700"; }
+  ];
+}
+```
+
+Use `directories` if the app replaces files by renaming them.
+Use `files` for in-place updates. Both need `modules/system/storage` and non-overlapping
+home-relative paths under `~/.config`, `~/.local/share` or `~/.local/state`.
+
+If moving the rule from `persist.json`, remove the old entry in the same
+change and preserve its mode. Run `stark boot` and reboot. Restore missing
+files only after `findmnt -T ~/.local/share/luciole/scripts` confirms
+the expected persistent mount.
+
+## Snapshots
+
+Stark snapshots `/persist` hourly. It keeps the latest snapshot and the first
+in each of the last three hours, seven days and two weeks, including the current
+period. Missed runs leave gaps. There’s no size cap. **Back up to another drive.**
+
+Create a read-only snapshot outside automatic pruning:
 
 ```sh
 sudo btrfs subvolume snapshot -r /persist /.snapshots/manual/persist-before-cleanup
 ```
 
-Check the schedule, failures and disk usage:
+Schedule, failures and disk usage:
 
 ```sh
 systemctl list-timers stark-snapshots.timer
@@ -135,22 +122,34 @@ sudo btrfs filesystem usage /.snapshots
 sudo btrfs filesystem du -s /.snapshots/auto
 ```
 
-## Choose a work directory
+## Disk layout
 
-For large builds, point `TMPDIR` at a private directory under `/var/tmp`.
-It uses disk space and survives reboots. Systemd cleans up idle files
-after 30 days there and 10 days in `/tmp`.
+`/boot` is unencrypted. LUKS2 protects LVM group `pool`, including swap and
+hibernation data. `/dev/pool/root` holds the Btrfs subvolumes below.
 
-### Nix builds
+| Mount | Subvolume | Contents |
+| --- | --- | --- |
+| `/persist` | `@persist` | Personal folders, Trash, login hash, IDs, keys and declared service and app data |
+| `/nix` | `@nix` | Nix store and system generations |
+| `/var/tmp` | `@tmp` | Temporary work |
+| `/var/log` | `@log` | System logs |
+| `/var/cache` | `@cache` | System caches and `~/.cache` |
+| `/.snapshots` | `@snapshots` | Root-only local snapshots |
 
-Give a build its own `--out-link` in the project to keep it through garbage
-collection. Automatic garbage collection runs on Sundays.
+**Don’t wipe `/var/cache`**: apps may store offline data there.
 
-## Swap and hibernation
+## Build space
 
-For hibernation, set `systemd.sleep.settings.Sleep.AllowHibernation = true;`
-in `hosts/HOSTNAME/default.nix` **before installing**. The installer sizes
-swap to RAM rounded up to a whole GiB. Without hibernation it caps swap at 8 GiB.
+`/home` and `/tmp` share the root tmpfs. For large jobs, point `TMPDIR`
+at a private directory under `/var/tmp` if the tool supports it. It survives
+reboots but gets periodic cleanup. Use a dedicated `--out-link` to keep
+Nix build results through garbage collection.
 
-**Rebuilds don’t resize swap.** After adding RAM or before enabling hibernation
-on an existing host, check the current size with `lsblk /dev/pool/swap`.
+## Hibernation
+
+`/dev/pool/swap` is also the resume device. Setting
+`systemd.sleep.settings.Sleep.AllowHibernation = true;` before installation
+removes the 8 GiB cap on swap sizing.
+
+**Rebuilds don’t resize swap.** On an existing host, check `lsblk /dev/pool/swap`
+after adding RAM or before enabling hibernation.
