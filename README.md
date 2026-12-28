@@ -1,49 +1,42 @@
 <p align="center">
-  <img src="assets/stark.png" width="360" alt="Stark — Tux with a Nix reactor beside a terminal topped by the Noctalia owl">
+  <img src="assets/stark.png" width="320" alt="Stark — Tux with a Nix reactor beside a terminal topped by the Noctalia owl">
 </p>
 
 <p align="center">
   <em>Proof that declarative systems have a heart.</em>
 </p>
 
-Stark is a NixOS configuration for x86-64 desktops and headless machines.
-[Jarvis](hosts/jarvis/default.nix) is the configuration for a Dell Precision 5530.
+**Stark** is my NixOS configuration for x86-64 machines. I use Fish, Atuin and
+Television on every host, with Umbriel and Noctalia on the desktop.
 
-## Getting started
+**The root filesystem resets on reboot.** Run `stark` to see which files
+will survive, save app data or compare system generations. Stark keeps
+persistent data on encrypted Btrfs and takes hourly snapshots.
 
-- **Keep your current system:** [Import an app, shell or desktop](docs/reuse.md)
-  without replacing your accounts or disk layout.
-- **Install Stark:** [Boot from a NixOS USB](docs/installation.md) on a UEFI
-  machine. The installer **erases the selected drive**.
+## Install
 
-On a fresh install, **home resets on reboot**. Personal folders such as
-`~/Projects`, declared app data and `~/.cache` survive. Run `stark` before
-rebooting to [check what you need to save](docs/storage.md#before-rebooting).
+You’ll need UEFI, a dedicated drive, a NixOS USB and internet access.
+**The installer erases the selected drive.** Read the
+[installation guide](docs/installation.md) first.
 
-## Documentation
+## Guides
 
-| Guide | Topics |
-| --- | --- |
-| [Architecture](docs/architecture.md) | Where to make changes in the repository |
-| [Configuration](docs/configuration.md) | Hosts, profiles, applications and identity |
-| [Storage and persistence](docs/storage.md) | What survives a reboot and how to keep app data |
-| [Secrets](docs/secrets.md) | Host secrets and age key restoration |
-| [Secure Boot](docs/secure-boot.md) | Signing keys and TPM2 unlock |
-| [Maintenance](docs/maintenance.md) | Rebuilds, updates, generations and logs |
-| [Recovery](docs/recovery.md) | Booting a working generation and restoring files |
+- [Configuration](docs/configuration.md) · [Daily use](docs/daily-use.md)
+- [Storage](docs/storage.md) · [Maintenance](docs/maintenance.md)
+- [Security](docs/security.md) · [Recovery](docs/recovery.md)
 
-## Contributing
+## Development
 
-See [Contributing](.github/CONTRIBUTING.md) for development conventions and
-[Tests](checks/README.md) for the checks to run. Report security issues
-[privately](.github/SECURITY.md).
+[Architecture](docs/architecture.md) · [Contributing](.github/CONTRIBUTING.md) · [Tests](checks/README.md)
 
-## Did AI help with Stark?
+**Did AI help with Stark?**
 
 > “Actually, he’s the boss. I just pay for everything and design everything
 > and make everyone look cooler.”
 >
 > — Tony Stark, *Avengers: Age of Ultron*
+
+---
 
 <p align="center">
   <sub>Built in a cave, with a box of flakes.</sub>

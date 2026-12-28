@@ -1,11 +1,7 @@
-## Changes
+## Summary
 
-<!-- What changed? -->
+<!-- What changed and why? Link the issue if relevant. -->
 
-## Motivation
+## Tests
 
-<!-- What problem does this solve? Link the issue if there is one. -->
-
-## Testing
-
-<!-- Give it a test flight before requesting review. List checks run or skipped. -->
+<!-- List checks run or skipped. -->

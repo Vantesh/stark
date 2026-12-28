@@ -3,109 +3,98 @@
 > *“How’d you solve the icing problem?”*<br>
 > — Tony Stark, *Iron Man* (2008)
 
-Keep a regular Git clone at `~/Projects/stark`; linked worktrees aren’t
-supported. Run the installed `stark` from any directory. If you use the
-standalone CLI instead, set `NH_OS_FLAKE` to the clone for checkout commands.
-
-## Inspect the system
-
-Run `stark` to browse [home data](storage.md#what-survives-a-reboot).
-Press `2` for system health or `3` for generations. Use `↑` and `↓` to
-select a generation and `Enter` to expand its changes.
-
-`stark check` shows the checkout, failed units, boot overrides and
-the generations in use.
-
-| Label | Configuration |
-| --- | --- |
-| `booted` | Loaded at startup |
-| `active` | Running now, including temporary changes from `stark test` |
-| `profile` | Default for the next boot unless an EFI setting overrides it |
-
 ## Rebuild
 
-Include new files with `git add -N PATH`. Keep secrets out of the flake:
-anyone on the machine can read its copy in the Nix store.
+The installed `stark` uses the configured checkout from any directory.
+For a standalone CLI, point `NH_OS_FLAKE` at a regular Git clone. Linked
+worktrees aren’t supported.
 
-| Goal | Command |
+Builds include local edits. Use `git add -N PATH` for new files.
+**Keep secrets out of the flake.** Anyone on the machine can read the Nix store.
+
+| Command | Effect |
 | --- | --- |
-| Build without activating | `stark build` |
-| Try the configuration until reboot | `stark test` |
-| Apply on the next boot | `stark boot` |
-| Apply now and on future boots | `stark switch` |
+| `stark build` | Build only |
+| `stark test` | Activate until reboot |
+| `stark boot` | Update the system profile and boot menu |
+| `stark switch` | Activate now and update the profile and boot menu |
 
-Use `stark boot` for kernel updates and mount changes. Both need a reboot.
-For [changes to app persistence](storage.md#declare-application-state),
-back up the affected data first.
+Use `stark boot` for the first rebuild, kernel updates and mount changes.
+Back up app data before changing persistence.
 
-## Apply a reviewed update
+1. Run `stark boot`. Check `sudo bootctl list` for overrides and a working fallback.
+2. Save anything you need from `stark inspect home --filter clears`.
+3. Run `sudo reboot`. Check `stark list` for the expected `booted` generation and `systemctl --failed` for errors.
 
-Test any pending boot changes first. Start with a clean checkout on `main`:
+## Checkout
+
+Test pending generations first. Commit your host and start with a clean `main`.
+For a fork, fetch from `upstream` instead of `origin`. Add it once with
+`git remote add upstream https://github.com/Vantesh/stark.git`.
 
 ```sh
-cd ~/Projects/stark && git pull --ff-only origin main
+cd "$NH_OS_FLAKE"
+git status
+git remote -v
+git fetch origin main
+git log --oneline --left-right HEAD...FETCH_HEAD
+git diff HEAD...FETCH_HEAD
 ```
 
-1. Run the [checks](../checks/README.md#running-tests). If they pass, run `stark boot`.
-2. Check `sudo bootctl list` for overrides, [save temporary files](storage.md#before-rebooting)
-   and reboot.
-3. Verify the new generation with `stark check`. If startup fails,
-   [boot a working generation](recovery.md#select-a-working-generation).
+If only `>` appears, run `git merge --ff-only FETCH_HEAD`. If both `<` and `>`
+appear, the branches have diverged. Use `git merge FETCH_HEAD` and resolve
+conflicts, or `git merge --abort` to cancel. Run `nix flake check -L` before rebuilding.
 
-## Refresh pins locally
+## Dependencies
 
-Commit or stash changes under `.tack/` first. List pins and groups with
-`stark list pins`. For authenticated updates without the [secrets profile](secrets.md),
-set `GH_TOKEN`.
+Commit or stash changes in `.tack/` first. For authenticated updates without
+`modules/system/secrets.nix`, supply `GH_TOKEN` through your secret manager.
 
-| Update | Command |
+| Command | Scope |
 | --- | --- |
-| All pins | `stark update` or **Super+U** on the Stark desktop |
-| One pin or group | `stark update nixpkgs` or `stark update core` |
-| All except one pin or group | `stark update --exclude nixpkgs` |
+| `stark list pins` | Show pins and groups |
+| `stark update` or `Super+U` | All pins |
+| `stark update nixpkgs` | Nixpkgs only |
+| `stark update core` | Core group |
+| `stark update --exclude nixpkgs` | All except Nixpkgs |
 
-`stark update` checks changes without activating them. Review `git diff`
-before [rebuilding](#rebuild).
+Updates run `nix flake check -L` unless the deployed checkout is unchanged.
+Review `git diff HEAD -- .tack/` before rebuilding and committing.
 
-OpenCode plugin versions are pinned, but first use and uncached updates
-require access to the npm registry.
+## Firmware
 
-## Firmware updates
+For Linux firmware and CPU microcode, run `stark update nixpkgs`, then
+`stark boot` and reboot.
 
-For **Linux firmware and CPU microcode**, [update the Nixpkgs pin](#refresh-pins-locally),
-then run `stark boot` and reboot.
+**NixOS rollback can’t undo UEFI or device firmware updates.** Connect AC
+power and keep the LUKS passphrase handy in case TPM unlock fails.
+See [fwupd](https://github.com/fwupd/fwupd#basic-usage-flow-command-line) for supported devices.
 
-For **UEFI and device firmware**, use [fwupd](https://github.com/fwupd/fwupd#basic-usage-flow-command-line)
-on supported devices. **Rolling back NixOS cannot undo these updates.**
-Connect AC power and have the LUKS passphrase ready in case
-[TPM unlock](secure-boot.md#tpm-unlock) fails.
+## Generations
 
-## Compare generations
+`stark list` includes generations hidden from the boot menu. `booted` is
+the one loaded at startup, `active` is running now, and `profile` is the
+next boot default unless EFI overrides it.
 
-`stark list` includes generations hidden from the boot menu.
-Give 42 a test flight before retiring 41.
-
-| Compare | Command |
+| Command | Comparison |
 | --- | --- |
-| The system profile with its predecessor | `stark diff` |
-| Generation 42 with its predecessor | `stark diff 42` |
-| Two specific generations | `stark diff 40 42` |
-| Booted and active source trees | `diff -ru /run/booted-system/src /run/current-system/src` |
+| `stark diff` | Profile vs. previous generation |
+| `stark diff 42` | Generation 42 vs. its predecessor |
+| `stark diff 40 42` | Generations 40 and 42 |
+| `diff -ru /run/booted-system/src /run/current-system/src` | Booted vs. active source |
 
-## Prune generations
+## Pruning
 
-Wait for activation to finish. [Recover needed source files](recovery.md#recover-source-from-a-generation)
-before pruning. Check `sudo bootctl list` and keep a
-[working fallback](recovery.md#select-a-working-generation) in the menu.
+1. Wait for activation to finish. Test the new generation and check `sudo bootctl list` for a fallback. EFI overrides block pruning.
+2. Copy any source you need from `/nix/var/nix/profiles/system-N-link/src`.
+3. Preview with `stark prune --dry-run`. Run `stark prune` or press `P` in **History**.
+   This keeps the latest five plus `active`, `booted` and `profile`. Use `stark prune 10` to keep ten.
+4. Check the boot menu before rebooting. If interrupted, [recover saved links](recovery.md#interrupted-prune) before retrying.
 
-`stark prune` keeps the latest five generations plus `active`, `booted`
-and `profile`. To keep ten, run `stark prune 10`.
+Pruning removes generation links. Garbage collection frees unused store
+paths on Sunday evenings or under disk pressure. Both leave Btrfs snapshots alone.
 
-EFI overrides block pruning. If the boot menu update fails, fix the error
-and verify the menu before rebooting. If pruning was interrupted,
-[recover the saved links](recovery.md#recover-an-interrupted-prune) before retrying.
-
-## Read previous logs
+## Logs
 
 ```sh
 journalctl --list-boots
@@ -115,5 +104,5 @@ journalctl --user --list-boots
 journalctl --user -b BOOT_ID
 ```
 
-For user logs, use the boot ID if the current boot has no entries yet.
-Journald keeps up to 14 days of archived logs, less under disk pressure.
+Use a `BOOT_ID` from the user journal. Journald keeps up to 14 days of
+archived logs, less under disk pressure.

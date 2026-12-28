@@ -1,45 +1,45 @@
 # Tests
 
-## Running tests
+Run `nix flake check -L` from the repository root.
 
-Run `nix flake check -L` from the repository root. Run the relevant KVM
-test separately for changes that affect installation or boot:
+## KVM
 
-`Checks` tests the exact PR head against its base.
-Fast-forward `main` to the signed commit that passed CI. If the base moves,
-rebase, sign the rewritten commits and wait for fresh checks.
+Run these separately for changes to installation, accounts or storage:
 
 | Change | Command |
 | --- | --- |
 | Installation, reinstall or hibernation | `nix build --no-link -f checks/installer/vm.nix` |
-| Persistence across reboot, rebuild or rollback | `nix build --no-link -f checks/storage/persistence-vm.nix` |
+| Account ownership and persistence across reboot, rebuild or rollback | `nix build --no-link -f checks/storage/persistence-vm.nix` |
 
-For a focused check in `nix develop`:
+## Individual checks
+
+From `nix develop`:
 
 ```sh
 pytest -q checks/stark/test_update.py
 pytest -q checks/installer/
 nix build --no-link -L .#checks.x86_64-linux.{formatting,nix-lint,python}
 nix build --no-link .#checks.x86_64-linux.{installer-revision,installer-sizing}
+nix build --no-link .#checks.x86_64-linux.links
 ```
 
-For documentation links, run `nix build --no-link .#checks.x86_64-linux.links`.
-When Jarvis’s fingerprint package changes, reproduce the [CI build](../.github/workflows/ci.yml) with:
+## Fingerprint
+
+[CI](../.github/workflows/ci.yml) builds the Jarvis driver separately:
 
 ```sh
 nix build -L --no-link .#nixosConfigurations.jarvis.config.services.fprintd.package
 ```
 
-## Adding a test
+## New tests
 
-Follow the [testing guidelines](../.github/CONTRIBUTING.md#testing).
-Put the test with the feature: drive selection in [installer/](installer/),
-`stark inspect` in [stark/](stark/), public modules in [exports.nix](exports.nix).
+Keep tests with their feature: drive selection in `installer/`,
+`stark inspect` in `stark/`, and activation in `home/`.
 
 - **Python:** use `test_<subject>.py` and `test_<subject>_<behavior>`.
   Share fixtures in the feature’s `conftest.py`.
 - **Nix:** register `<behavior>.nix` in [default.nix](default.nix).
-  Register optional integrations by profile membership. Once registered,
-  the test must fail if the integration stops working.
-- **VM:** use `vm.nix` or `<scenario>-vm.nix` for tests that need a running
-  system. Keep guest configuration beside the test and list the command above.
+  Test behavior such as rejecting unsafe input or preserving user data.
+  Changing a shortcut, package list or preference should not break a test.
+- **VM:** use `vm.nix` or `<scenario>-vm.nix`. Keep guest configuration
+  beside the test and list the command above.

@@ -3,105 +3,80 @@
 > *“Sometimes you gotta run before you can walk.”*<br>
 > — Tony Stark, *Iron Man* (2008)
 
-## Development
+## Setup
 
-From the repository root:
+```sh
+nix develop
+git config core.hooksPath .githooks
+```
 
-| Goal | Command |
-| --- | --- |
-| Enter the development shell | `nix develop` |
-| Enable [Git hooks](../.githooks/) for this checkout | `git config core.hooksPath .githooks` |
-| Include a new file in local flake builds without staging its contents | `git add -N PATH` |
-| Format Nix and Python | `nix fmt` or `nix fmt PATH` |
+Run `git add -N PATH` so the flake sees new files. Format with `nix fmt`
+or `nix fmt PATH`.
 
-## Design principles
+## Layout
 
-- Check the pinned upstream behavior before overriding a default. Keep overrides
-  needed for correctness or reproducibility; leave preferences to users.
-- Target the documented layout. When a convention changes, update its
-  consumers rather than supporting both layouts. Preserve safeguards for
-  security, data integrity and boot safety.
-- Track only what a consumer needs. Derive related values from one authoritative
-  declaration, including XDG paths. Keep disposable caches separate from state and data.
-- Make dependencies explicit. Keep the shell usable without a desktop or
-  personal profile. Enable integrations only when both features are present.
-- Add dependencies, helpers and options only for a concrete need. Remove
-  superseded code, tests and documentation together.
+- `hosts/` holds machine settings. The installer and `hosts/default.nix`
+  share the [naming rules](../docs/installation.md#names) in `installer/host.json`.
+- `modules/` holds shared configuration. Check [the layout](../docs/architecture.md)
+  and pinned defaults before adding an override.
+- `modules/cli/stark/` holds the CLI and Fish completions. Update both and
+  the relevant guide when a command changes.
+- Group pins in `.tack/pins.toml`. For fingerprint changes, run
+  `stark update fingerprint` and [build the driver](../checks/README.md#fingerprint).
+- Pin wallpapers in `assets/default.nix`. Publish a new tag for changed
+  [release assets](https://github.com/vantesh/stark/releases/tag/assets-v1).
+- Only encrypted data and public recipients belong in `secrets/`.
+- Keep agent plans in each worktree’s `.tmp/tasks/`.
 
-## Naming conventions
+## Apps
 
-Use the [repository map](../docs/architecture.md#repository-map) to place new files.
-When moving one, update its imports, fixtures, guides and active task references.
+Use `NAME.nix` or `NAME/default.nix` alongside native config files in
+`modules/cli/` or `modules/desktop/`. Import the app in that directory’s
+`default.nix`.
 
-- **Hosts:** lowercase names such as `jarvis` or `dum-e`. See
-  [hostname constraints](../docs/configuration.md#hostnames-and-partition-labels).
-- **Nix:** `lowerCamelCase` for local names and module files, e.g. `homeState.nix`.
-- **Python:** `snake_case` for files and functions, `PascalCase` for classes
-  and `UPPER_CASE` for constants.
+- For user settings alone, import a Home Manager module under `home-manager.users`.
+- For persistent state or system settings, use a NixOS module. Keep Home Manager
+  settings, Preservation rules, ports and shortcuts together. See
+  [gh](../modules/cli/gh.nix) and [LocalSend](../modules/desktop/localsend.nix).
+- Reuse the shared XDG paths. Keep caches separate from durable data.
+- The CLI must work without a desktop. Enable integrations only when both apps are present.
 
-## Add or remove an app
+Before removing an app, back up its data, [disable it](../docs/configuration.md#apps)
+and boot the new generation. Check shortcuts, permissions and `stark inspect stale`.
 
-Add standalone packages to [packages.nix](../modules/apps/packages.nix).
-In [modules/apps/](../modules/apps/), Stark registers top-level `.nix` files
-and directories with a `default.nix`. Keep helpers inside a subdirectory.
-Keep firewall rules, persistent paths and shortcuts with the feature that needs them.
-Split out `home.nix` only for settings usable in plain Home Manager.
+## Style
 
-For a [per-host switch](../profiles/apps.nix), define `flake.modules.homeManager.NAME`
-and list `"NAME"` in the relevant [profile](../profiles/).
-This enables the app by default.
+- **Nix:** `lowerCamelCase` for locals, `kebab-case` for filenames.
+- **Python:** `snake_case` for files and functions, `PascalCase` for classes,
+  `UPPER_CASE` for constants. Annotate inputs. Use strict checks in production
+  and the default preset in tests. Fix type errors instead of hiding them with casts or `Any`.
+- **Docs:** Give commands in order. Put warnings before risky steps.
 
-Before removing an optional module, [disable it](../docs/configuration.md#disable-an-app)
-on affected hosts and rebuild so cleanup runs. Remove the module, profile
-entries and host overrides together. Update the [app checks](../checks/apps/).
+## Tests
 
-## Code style
+Run `nix flake check -L` and the relevant [VM tests](../checks/README.md).
+Reproduce bugs with a failing test where practical. Cover valid and rejected
+inputs, especially around privileges, boot and data loss. Test headless and
+desktop hosts, host overrides and optional app removal.
 
-Use the same terms in code, tests and scripts. Name intermediate values when
-they make a condition easier to follow or avoid repeating a long expression.
-Keep straightforward expressions inline and follow each language’s idioms.
-
-Use comments for non-obvious constraints, security decisions and upstream
-limitations. Annotate Python inputs. Production code must pass strict type
-checks; tests use the default preset. Don’t add wrappers, casts or `Any`
-just to silence the checker.
-
-When changing a `stark` command, update its [completions](../modules/apps/stark/stark.fish)
-and [guide](../README.md#documentation).
-
-## Documentation
-
-Write for a task or decision. Give prerequisites and supported limits; put
-warnings before risky steps. Name tools, commands and paths when readers need
-them. Link to existing guidance. Omit configuration narration and change history.
-
-## Testing
-
-[Extend the smallest relevant test](../checks/README.md). Reproduce the bug
-first when practical. Test the observable requirement, not upstream guarantees
-or internal steps.
-
-Reuse fixtures. Keep cases that catch distinct failures, especially around
-privileges and data loss. Pair rejections with a valid control.
-
-## Commit messages
+## Commits
 
 Use `type(scope): summary` for [commits](../.githooks/commit-msg) and
-[PR titles](workflows/pr-title.yml), e.g. `fix(boot): keep the last working generation`.
+[PR titles](workflows/pr-title.yml). Example: `fix(boot): keep the last working generation`.
 
 - **Type:** `build`, `chore`, `ci`, `docs`, `feat`, `fix`, `perf`, `refactor`,
   `revert`, `style` or `test`.
 - **Scope:** lowercase letters and digits, with single hyphens between words.
-- **Summary:** start with a lowercase imperative verb and omit the final period.
-  Aim for 50 characters including the prefix; use 72 as a practical limit.
-  Put rationale in the body after a blank line.
+- **Summary:** start with a lowercase imperative verb. Skip the final period.
+  Aim for 50 characters, up to 72 including the prefix. Leave a blank line before the body.
 
 ## Pull requests
 
-Keep each PR focused on one change. Use the [template](PULL_REQUEST_TEMPLATE.md)
-to explain why and list checks run or skipped. Report vulnerabilities
-[privately](SECURITY.md).
+Keep one change per PR. Use the [template](PULL_REQUEST_TEMPLATE.md) to explain
+why and list checks run or skipped. [Report vulnerabilities privately](SECURITY.md).
 
-On a new repository, create the area labels listed in [labeler.yml](labeler.yml).
-Label tests by the area they cover. Reserve `tooling` for shared test
-infrastructure and development tools. Use `docs` for documentation-only PRs.
+Create area labels from `labeler.yml` in new repositories. Label tests by
+area, shared test infrastructure and dev tools `tooling`, and docs-only PRs `docs`.
+
+Fast-forward `main` only to the signed commit that passed CI. If the base
+moves, rebase, sign the rewritten commits and rerun checks.

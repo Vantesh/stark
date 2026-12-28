@@ -1,32 +1,43 @@
 # Architecture
 
-## Where to make a change
+## Hosts
 
-- For one machine, edit [its host directory](configuration.md#hosts). If it’s
-  missing from the installer, check its [name and required files](../installer/host.json).
-  Neither the directory nor the required files may be symlinks.
-- For shared settings, edit a [profile](configuration.md#profiles). Shell changes
-  also affect desktops.
-- For one feature, edit its module. [List optional apps](../.github/CONTRIBUTING.md#add-or-remove-an-app)
-  in the profile that offers them.
-- Keep machine policy out of [public modules](reuse.md). Test them with an
-  existing account and without Stark storage.
+`flake.nix` loads the pins in `.tack/` and exposes systems, packages, the
+installer and dev tools. `hosts/default.nix` turns `hosts/friday/` into
+`nixosConfigurations.friday` if the name passes `installer/host.json` and
+both `default.nix` and `hardware.nix` are regular files.
 
-## Repository map
+Each `lib.nixosSystem` gets the host config, shared `identity.nix`, pins and
+optional `hosts/NAME/persist.json`. Hosts [import modules directly](configuration.md#modules).
 
-| Area | Source |
+## Modules
+
+| Directory | Contents |
 | --- | --- |
-| Machines and shared features | [hosts/](../hosts/) · [profiles/](../profiles/) |
-| Encrypted secrets and public recipients | [secrets/](../secrets/) |
-| Applications and OpenCode | [modules/apps/](../modules/apps/) · [modules/agents/](../modules/agents/) |
-| Desktop session, audio and fonts | [modules/desktop/](../modules/desktop/) |
-| Release assets | [Pinned wallpapers](../assets/default.nix) · [Wallpapers and checksums](https://github.com/vantesh/stark/releases/tag/assets-v1) |
-| Boot, storage and shared services | [modules/system/](../modules/system/) |
-| Host generation and installation | [installer/](../installer/) |
-| `stark` commands and completions | [modules/apps/stark/](../modules/apps/stark/) |
-| Host discovery, exports and dependencies | [flake/](../flake/) · [Tack pins](../.tack/pins.toml) |
-| Development | [Tests](../checks/README.md) · [Contributing](../.github/CONTRIBUTING.md) |
+| `modules/system/` | Account, sudo, Home Manager, XDG paths and activation backups |
+| `modules/system/storage/` | Disko layout, Preservation rules, snapshots and `persist.json` |
+| `modules/cli/` | Shell and terminal apps, including the `stark` CLI and its completions |
+| `modules/desktop/` | Umbriel, Noctalia and graphical apps |
 
-Nix downloads and verifies the wallpaper collection at build time. Noctalia
-reads it from the Nix store offline. Publish new wallpapers under a new tag
-rather than replacing files.
+Each directory’s `default.nix` selects the imports. Apps declare their own
+settings and persistent paths. WARP, secrets and the avatar are opt-in.
+
+## Boot
+
+`installer/` runs from the live ISO. It checks the target and calls Disko
+to partition it. Rebuilds reuse the volumes. The first generation skips
+secret decryption and boot signing so you can [restore keys](security.md).
+
+1. The initrd unlocks LUKS and activates the swap and Btrfs volumes.
+2. Stark mounts a temporary root, checks persistent mounts and restores account IDs before creating users.
+3. Preservation mounts declared files and directories. `stark inspect home`
+   reports the resulting user mounts. Parent directories created just to reach them are temporary.
+
+## Generations
+
+`stark boot` selects the next generation. `stark switch` also activates it
+now. Compare `/run/booted-system/src` with `/run/current-system/src` to see
+what changed since boot. Each generation records its revision in `stark-source`.
+
+Rollback leaves persistent data alone. An older service may fail to read
+a database upgraded by a newer release.
