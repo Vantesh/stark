@@ -118,20 +118,20 @@ in
   };
   stark = import ./stark/package.nix { inherit pkgs stark; };
 }
-// lib.optionalAttrs (config.system.build ? umbrielCheck) {
+// lib.optionalAttrs config.programs.umbriel.enable {
   umbriel-config = config.system.build.umbrielCheck;
 }
-// lib.optionalAttrs (config.system.build ? noctaliaCheck) {
+// lib.optionalAttrs config.programs.noctalia.enable {
   noctalia-config = config.system.build.noctaliaCheck;
   noctalia-unknown = import ./apps/noctalia.nix { inherit config pkgs; };
 }
 // lib.optionalAttrs (builtins.pathExists tracker) {
   agent-tasks = import ./agents/tasks.nix { inherit pkgs tracker; };
 }
-// lib.optionalAttrs (home.home.activation ? starkZedSettings) {
+// lib.optionalAttrs home.programs.zed-editor.enable {
   zed-settings = import ./apps/zed.nix { inherit pkgs home; };
 }
-// lib.optionalAttrs (home.programs ? noctalia.settings.theme.templates.user.brave.post_hook) {
+// lib.optionalAttrs home.programs.brave.enable {
   brave-theme = import ./apps/themes.nix {
     inherit
       config
