@@ -56,14 +56,14 @@ async def test_filter_and_review(browser, monkeypatch):
             assert not saved
             await pilot.press("enter", "enter")
             assert saved == [".config/one", ".data/two"]
-            assert not browser.selected
+            assert not browser.files.selected
             assert "stark boot" in browser.message
             await pilot.press("escape")
             assert browser.current.name == ".data/two"
             await pilot.press("j", "space", "enter")
             assert browser.info.content == "Outside app data"
             assert browser.badge.region.width >= len("View only")
-            assert not browser.selected
+            assert not browser.files.selected
             await pilot.press("tab")
             assert browser.mode == "pending"
             await pilot.press("tab")
@@ -74,7 +74,7 @@ async def test_filter_and_review(browser, monkeypatch):
             await pilot.press("tab")
             assert browser.current.name == ".config/managed"
             await pilot.press("space")
-            assert not browser.selected
+            assert not browser.files.selected
             await pilot.press("tab")
             assert browser.current.name == "note"
             await pilot.press("right", "enter")
@@ -123,10 +123,10 @@ async def test_mouse_and_preview(browser, tmp_path, monkeypatch):
         await browser.workers.wait_for_complete()
         assert browser.body.content.plain == "└─ sub/"
         await pilot.click(browser.listing, offset=(3, 1))
-        assert browser.selected == {".config/one"}
+        assert browser.files.selected == {".config/one"}
         await pilot.click(browser.listing, offset=(3, 3))
         assert browser.current.name == "note"
-        assert browser.selected == {".config/one"}
+        assert browser.files.selected == {".config/one"}
         await pilot.click(browser.listing, offset=(10, 2), times=2)
         assert browser.detail
         assert browser.current.name == ".data/two"
@@ -142,7 +142,7 @@ async def test_slow_preview_cannot_replace_new_selection(browser, monkeypatch):
     started = Event()
     release = Event()
 
-    def preview(name):
+    def preview(name, *, reveal):
         if name == ".config/one":
             started.set()
             release.wait(5)
@@ -153,19 +153,53 @@ async def test_slow_preview_cannot_replace_new_selection(browser, monkeypatch):
         try:
             assert await asyncio.to_thread(started.wait, 3)
             await pilot.press("down")
-            await pilot.pause(0.1)
-            assert browser.body.content == ".data/two"
+            assert "Press →" in browser.body.content
         finally:
             release.set()
-        await pilot.pause()
-        assert browser.body.content == ".data/two"
+        await browser.workers.wait_for_complete()
+        assert "Press →" in browser.body.content
+
+
+@pytest.mark.asyncio
+async def test_preview_requires_expansion_each_time(browser, monkeypatch):
+    started = Event()
+    release = Event()
+    reads = []
+
+    def preview(name, *, reveal):
+        if reveal:
+            reads.append(name)
+            started.set()
+            release.wait(5)
+        return "secret" if reveal else "folder", ""
+
+    monkeypatch.setattr(tui, "contents", preview)
+    async with browser.run_test() as pilot:
+        await pilot.press("G")
+        await browser.workers.wait_for_complete()
+        assert not reads
+        try:
+            await pilot.press("right")
+            assert await asyncio.to_thread(started.wait, 3)
+            await pilot.press("escape")
+        finally:
+            release.set()
+        await browser.workers.wait_for_complete()
+        assert "Press →" in browser.body.content
+        await pilot.press("right")
+        await browser.workers.wait_for_complete()
+        assert browser.body.content == "secret"
+        await pilot.press("enter", "r")
+        await browser.workers.wait_for_complete()
+        assert "Press →" in browser.body.content
+        assert reads == ["note", "note"]
 
 
 @pytest.mark.asyncio
 async def test_generation_previews_follow_focus(browser, monkeypatch):
     changes = {(40, 42): "\x1b[1mADDED\x1b[0m (1)\ngit", (42, 40): "REMOVED (1)\ngit"}
 
-    def diff(pair, color):
+    async def diff(pair, color):
         return "<<< old\n>>> new\n" + changes[tuple(pair)]
 
     monkeypatch.setattr(stark, "diff_output", diff)
@@ -174,7 +208,7 @@ async def test_generation_previews_follow_focus(browser, monkeypatch):
         "generation_rows",
         lambda: [
             stark.Generation(40, "yesterday", [], None, True),
-            stark.Generation(42, "today", ["active"], 40, True),
+            stark.Generation(42, "today", ["active", "profile"], 40, True),
         ],
     )
     with (
@@ -189,7 +223,7 @@ async def test_generation_previews_follow_focus(browser, monkeypatch):
             assert browser.body.content.plain == "ADDED (1)\ngit"
             assert browser.body.content.spans
             assert "Protected" in browser.info.content
-            assert browser.current.label == "Active"
+            assert browser.current.label == "Active · Profile"
             await pilot.press("c", "G")
             await browser.workers.wait_for_complete()
             assert browser.body.content.plain == "REMOVED (1)\ngit"
@@ -230,7 +264,7 @@ async def test_edit_pending(browser, monkeypatch):
     monkeypatch.setattr(tui.keep, "run", save)
     async with browser.run_test() as pilot:
         await pilot.pause()
-        assert browser.selected == {".config/one"}
+        assert browser.files.selected == {".config/one"}
         assert browser.badge.content == "App settings · Folder"
         assert "Pending" in browser.info.content
         await pilot.press("tab")
@@ -239,12 +273,12 @@ async def test_edit_pending(browser, monkeypatch):
         await pilot.press("space", "down", "space", "enter")
         assert browser.screen.names.content == "+ Keep  .data/two\n− Drop  .config/one"
         await pilot.press("escape", "escape")
-        assert browser.selected == {".config/one"}
+        assert browser.files.selected == {".config/one"}
         await pilot.press("x", "enter")
         assert browser.screen.names.content == "− Drop  .config/one"
         await pilot.press("enter")
         assert changes == [[]]
-        assert not browser.saved
+        assert not browser.files.saved
 
 
 @pytest.mark.asyncio
@@ -255,8 +289,8 @@ async def test_missing_pending_cannot_restore(browser, monkeypatch):
         await pilot.press("space", "tab", "R")
         assert browser.current.name == "missing"
         assert "missing" in browser.info.content
-        assert browser.phase == "unverified"
-        assert not browser.selected
+        assert browser.files.phase == "unverified"
+        assert not browser.files.selected
 
 
 @pytest.mark.asyncio
@@ -269,7 +303,7 @@ async def test_floating_help(browser):
         assert browser.screen.content_region.width == browser.size.width
         assert "Space" in str(browser.screen.query_one(tui.Static).content)
         assert browser.tab == 0
-        assert not browser.selected
+        assert not browser.files.selected
         assert browser.preview.region == region
         await pilot.press("escape")
         assert browser.screen is screen
@@ -348,20 +382,25 @@ def test_contents(tmp_path, monkeypatch):
     assert isinstance(listing, tui.Text)
     assert len(listing.plain.splitlines()) == 101
     assert listing.plain.endswith("…")
-    preview, size = tui.contents("demo/config")
+    assert "unavailable" in str(tui.contents("demo/config"))
+    preview, size = tui.contents("demo/config", reveal=True)
     assert size == "13 bytes"
     assert isinstance(preview, tui.Syntax)
     assert preview.code == "enabled=true\n"
+    (folder / "config").write_text("\x1b[2J\x07")
+    preview, _ = tui.contents("demo/config", reveal=True)
+    assert isinstance(preview, tui.Syntax)
+    assert preview.code == r"\x1b[2J\x07"
     (folder / "config").write_bytes(b"x\0y")
-    assert "Binary" in str(tui.contents("demo/config"))
+    assert "Binary" in str(tui.contents("demo/config", reveal=True))
     (folder / "config").write_text("x" * 5000)
-    preview, _ = tui.contents("demo/config")
+    preview, _ = tui.contents("demo/config", reveal=True)
     assert isinstance(preview, tui.Syntax)
     assert preview.code.endswith("…")
     (tmp_path / "alias").symlink_to(folder)
-    assert "unavailable" in str(tui.contents("alias/config"))
+    assert "unavailable" in str(tui.contents("alias/config", reveal=True))
     os.mkfifo(folder / "pipe")
-    assert "Special file" in str(tui.contents("demo/pipe"))
+    assert "Special file" in str(tui.contents("demo/pipe", reveal=True))
 
 
 def test_non_interactive_help(monkeypatch, capsys):

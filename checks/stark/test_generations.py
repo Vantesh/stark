@@ -51,9 +51,11 @@ def profile(generations, monkeypatch):
 
 @pytest.mark.parametrize(("args", "pair"), [([], (4, 31)), (["4"], (3, 4))])
 def test_preview_compares_selected_generation_across_gaps(generations, tmp_path, args, pair):
-    with patch("subprocess.check_output", return_value="") as run:
+    with patch("asyncio.create_subprocess_exec") as run:
+        run.return_value.communicate.return_value = (b"", b"")
+        run.return_value.returncode = 0
         stark.dispatch(["diff", *args])
-        assert run.call_args.args[0][-2:] == [tmp_path / str(n) for n in pair]
+        assert run.call_args.args[-2:] == tuple(tmp_path / str(n) for n in pair)
 
 
 def test_history_matches_default_prune_across_gaps(profile):

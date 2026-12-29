@@ -4,8 +4,9 @@ import stat
 import subprocess
 import sys
 from collections import Counter
+from collections.abc import Sequence
 from contextlib import suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, timedelta
 from itertools import islice
 from pathlib import Path
@@ -44,21 +45,38 @@ LOCATIONS = {
 
 
 @dataclass(frozen=True)
-class Row:
+class FileRow:
     name: str
-    info: str = ""
+    info: str
+    folder: bool
     selectable: bool = False
-    tag: str = ""
-    previous: int | None = None
     label: str = ""
 
 
-def home_row(entry: storage.Entry, label: str = "") -> Row:
+@dataclass(frozen=True)
+class HistoryRow:
+    number: int
+    previous: int | None
+    info: str
+    tag: str
+    label: str
+
+    @property
+    def name(self) -> str:
+        return str(self.number)
+
+
+Row = FileRow | HistoryRow
+
+
+def home_row(entry: storage.Entry, label: str = "") -> FileRow:
     name = str(entry.relative)
-    kind = "Folder" if entry.folder else "File"
     if entry.blocked or entry.outcome != "clears":
-        return Row(
-            name, entry.blocked or entry.detail or entry.label.capitalize(), tag=kind, label=label
+        return FileRow(
+            name,
+            entry.blocked or entry.detail or entry.label.capitalize(),
+            entry.folder,
+            label=label,
         )
     purpose = "App data"
     if entry.relative.is_relative_to(".config"):
@@ -67,38 +85,84 @@ def home_row(entry: storage.Entry, label: str = "") -> Row:
         purpose = "App state, history or logs"
     elif entry.relative.is_relative_to(".local/share"):
         purpose = "App data or user content"
-    return Row(name, purpose, selectable=True, tag=kind, label=label)
+    return FileRow(name, purpose, entry.folder, selectable=True, label=label)
 
 
-def file_rows() -> tuple[dict[str, list[Row]], set[str], str]:
-    state = keep.inventory(stark.POLICY)
-    groups: dict[str, list[Row]] = {mode: [] for mode in FILTERS}
-    for mode, rows in groups.items():
-        entries = [e for e in state.entries if state.matches(e, mode)]
-        apps = Counter(e.relative.name for e in entries if e.relative.parent in LOCATIONS)
-        for entry in entries:
-            path = entry.relative
-            label = ""
-            if path.parent in LOCATIONS and apps[path.name] > 1:
-                label = f"{path.name} · {LOCATIONS[path.parent]}"
-            rows.append(home_row(entry, label))
-        rows.sort(key=lambda row: (not row.label, row.label.partition(" · ")[0].casefold()))
-    return groups, state.saved, state.phase
+def file_rows(state: keep.Inventory, mode: str) -> list[FileRow]:
+    entries = [e for e in state.entries if state.matches(e, mode)]
+    apps = Counter(e.relative.name for e in entries if e.relative.parent in LOCATIONS)
+    rows = []
+    for entry in entries:
+        path = entry.relative
+        label = ""
+        if path.parent in LOCATIONS and apps[path.name] > 1:
+            label = f"{path.name} · {LOCATIONS[path.parent]}"
+        rows.append(home_row(entry, label))
+    return sorted(rows, key=lambda row: (not row.label, row.label.partition(" · ")[0].casefold()))
 
 
-def generation_row(row: stark.Generation) -> Row:
+@dataclass
+class Files:
+    groups: dict[str, list[FileRow]] = field(default_factory=dict)
+    phase: str = ""
+    saved: set[str] = field(default_factory=set)
+    changes: set[str] = field(default_factory=set)
+
+    @property
+    def editable(self) -> bool:
+        return bool(self.groups) and self.phase in ("", "pending")
+
+    @property
+    def selected(self) -> set[str]:
+        return self.saved ^ self.changes
+
+    def reload(self) -> "Files":
+        state = keep.inventory(stark.POLICY)
+        fresh = Files({mode: file_rows(state, mode) for mode in FILTERS}, state.phase)
+        if fresh.editable:
+            fresh.saved = state.saved
+            if state.saved == self.saved:
+                fresh.changes = self.changes.intersection(
+                    row.name for row in fresh.groups["clears"] if row.selectable
+                )
+        return fresh
+
+    def status(self) -> str:
+        if self.phase == "unverified":
+            return "Check unverified paths in Pending."
+        if self.phase == "restore":
+            return "Press R to restore your backup."
+        if not self.changes:
+            return NEXT_BOOT if self.saved else ""
+        notes = []
+        if added := self.changes - self.saved:
+            notes.append(f"{len(added)} to keep")
+        if dropped := self.saved & self.changes:
+            notes.append(f"{len(dropped)} to drop")
+        return "   ".join(notes)
+
+
+@dataclass
+class History:
+    rows: list[HistoryRow] = field(default_factory=list)
+    base: int | None = None
+
+    @classmethod
+    def load(cls) -> "History":
+        return cls([generation_row(row) for row in reversed(list(stark.generation_rows()))])
+
+
+def generation_row(row: stark.Generation) -> HistoryRow:
     day = row.timestamp.split(" ")[0]
     today = date.today()
     when = {str(today): "Today", str(today - timedelta(days=1)): "Yesterday"}.get(day, day)
-    labels = " · ".join(
-        "Next boot" if role == "profile" else role.capitalize() for role in row.roles
-    )
+    labels = " · ".join(role.capitalize() for role in row.roles)
     info = row.timestamp
     if row.roles:
         info += " · Protected"
     elif row.protected:
         info += " · Protected (recent)"
-    return Row(str(row.number), info, tag=when, previous=row.previous, label=labels)
+    return HistoryRow(row.number, row.previous, info, when, labels)
 
 
 def folder_tree(root: int) -> tuple[Text, str]:
@@ -154,14 +218,16 @@ def folder_tree(root: int) -> tuple[Text, str]:
     ) + decimal(size)
 
 
-def contents(name: str) -> tuple[str | Syntax | Text, str]:
+def contents(name: str, *, reveal: bool = False) -> tuple[str | Syntax | Text, str]:
     """Read a bounded preview without following links or waiting on a pipe."""
     flags = os.O_RDONLY | os.O_NOFOLLOW
     try:
         fd = os.open(Path.home(), flags | os.O_DIRECTORY)
         try:
+            # A folder can turn into a file after inventory. Never open it on focus.
+            flags |= os.O_NONBLOCK if reveal else os.O_DIRECTORY
             for part in Path(name).parts:
-                child = os.open(part, flags | os.O_NONBLOCK, dir_fd=fd)
+                child = os.open(part, flags, dir_fd=fd)
                 os.close(fd)
                 fd = child
             meta = os.fstat(fd)
@@ -178,6 +244,7 @@ def contents(name: str) -> tuple[str | Syntax | Text, str]:
     if b"\0" in raw:
         return "Binary file", size
     text = raw[:PREVIEW_BYTES].decode(errors="replace").expandtabs(4)
+    text = "".join(c if c.isprintable() or c == "\n" else ascii(c)[1:-1] for c in text)
     if not text:
         return "Empty file", size
     if len(raw) > PREVIEW_BYTES:
@@ -185,9 +252,9 @@ def contents(name: str) -> tuple[str | Syntax | Text, str]:
     return Syntax(text, Syntax.guess_lexer(name), word_wrap=True, theme="ansi_dark"), size
 
 
-def generation_info(previous: int, number: int) -> Text:
+async def generation_info(previous: int, number: int) -> Text:
     try:
-        diff = stark.diff_output([previous, number], color=True)
+        diff = await stark.diff_output([previous, number], color=True)
         # The store paths in dix's header obscure the actual changes on small screens.
         changes = Text("\n").join(
             line
@@ -452,15 +519,11 @@ class Browser(App[None]):
         self.theme = "ansi-dark"
         self.tab = 0
         self.mode = "clears"
-        self.groups: dict[str, list[Row]] = {}
-        self.rows: list[Row] = []
-        self.selected: set[str] = set()
-        self.previews: dict[tuple[int, int], Text] = {}
-        self.base: int | None = None
+        self.files = Files()
+        self.history = History()
+        self.rows: Sequence[Row] = []
         self.positions: dict[str, str] = {}
-        self.saved: set[str] = set()
-        self.phase = ""
-        self.detail = False
+        self.detail: Row | None = None
         self.message = ""
         self.search = Input(placeholder="Search")
         self.listing = OptionList()
@@ -502,14 +565,14 @@ class Browser(App[None]):
         self.filter_labels()
 
     def filter_labels(self) -> None:
-        if "clears" not in self.groups:
-            return
         for mode, label in FILTERS.items():
             if self.size.width < 79:
                 label = {"clears": "Temp", "unverified": "Check", "generated": "Gen"}.get(
                     mode, label
                 )
-            self.query_one(f"#{mode}", Tab).label = f"{label} {len(self.groups[mode])}"
+            if mode in self.files.groups:
+                label += f" {len(self.files.groups[mode])}"
+            self.query_one(f"#{mode}", Tab).label = label
 
     def action_switch(self, index: int) -> None:
         self.query_one("#tabs", Tabs).active = f"tab{index}"
@@ -531,11 +594,12 @@ class Browser(App[None]):
 
     @work(exclusive=True, group="load")
     async def action_reload(self, message: str = "") -> None:
-        self.detail = False
-        self.phase = ""
-        self.base = None
-        self.groups.clear()
-        self.previews.clear()
+        self.detail = None
+        self.history = History()
+        previous = self.files
+        if self.tab == 0:
+            self.files = Files()
+            self.filter_labels()
         self.rows = []
         self.listing.clear_options()
         self.workers.cancel_group(self, "preview")
@@ -545,28 +609,14 @@ class Browser(App[None]):
         self.message = message
         try:
             if self.tab == 0:
-                self.groups, pending, self.phase = await asyncio.to_thread(file_rows)
-                self.refresh_selection(pending, reset=bool(message))
+                self.files = await asyncio.to_thread(previous.reload)
                 self.filter_labels()
             else:
-                generations = await asyncio.to_thread(lambda: list(stark.generation_rows()))
-                self.groups["history"] = [generation_row(row) for row in reversed(generations)]
+                self.history = await asyncio.to_thread(History.load)
         except (OSError, ValueError) as error:
             self.message = str(error)
         self.filter_rows()
         self.update_status()
-
-    def refresh_selection(self, pending: set[str], *, reset: bool) -> None:
-        if not self.editable:
-            self.saved = set()
-            self.selected = set()
-            return
-        if reset or pending != self.saved:
-            self.saved = pending
-            self.selected = pending.copy()
-        self.selected.intersection_update(
-            row.name for row in self.groups["clears"] if row.selectable
-        )
 
     def layout_panels(self) -> None:
         split = not self.detail
@@ -575,38 +625,29 @@ class Browser(App[None]):
         self.refresh_bindings()
 
     def update_status(self) -> None:
-        notes = [self.message]
-        if self.base is not None:
-            notes.append(f"Comparing from #{self.base} · Esc to clear")
-        if self.tab == 0 and self.groups:
-            if self.phase == "unverified":
-                notes.append("Check unverified paths in Pending.")
-            elif self.phase == "restore":
-                notes.append("Press R to restore your backup.")
-            elif self.selected != self.saved:
-                if added := self.selected - self.saved:
-                    notes.append(f"{len(added)} to keep")
-                if dropped := self.saved - self.selected:
-                    notes.append(f"{len(dropped)} to drop")
-            elif self.saved and not self.message:
-                notes.append(NEXT_BOOT)
-        self.status.update("   ".join(filter(None, notes)))
+        note = self.message
+        if self.tab == 0:
+            note = note or self.files.status()
+        elif self.history.base is not None:
+            note = f"Comparing from #{self.history.base} · Esc to clear"
+        self.status.update(note)
         self.refresh_bindings()
 
     def prompt(self, row: Row) -> Text:
-        if self.tab == 1:
+        if isinstance(row, HistoryRow):
             return Text("  ".join(filter(None, (f"#{row.name}", row.label, row.tag))))
-        prefix = ""
-        if row.selectable and self.editable:
-            if row.name in self.saved:
-                prefix = "[x] " if row.name in self.selected else "[-] "
+        markable = row.selectable and self.files.editable
+        if markable:
+            saved = row.name in self.files.saved
+            if row.name in self.files.changes:
+                prefix = "[-] " if saved else "[+] "
             else:
-                prefix = "[+] " if row.name in self.selected else "[ ] "
-        elif self.mode == "clears":
-            prefix = " —  "
-        suffix = "/" if row.tag == "Folder" else ""
+                prefix = "[x] " if saved else "[ ] "
+        else:
+            prefix = " —  " if self.mode == "clears" else ""
+        suffix = "/" if row.folder else ""
         prompt = Text(prefix + stark.display_path(row.label or row.name) + suffix)
-        if prefix.startswith("["):
+        if markable:
             prompt.apply_meta({"mark": True}, 0, 3)
         return prompt
 
@@ -617,12 +658,8 @@ class Browser(App[None]):
     def view(self) -> str:
         return self.mode if self.tab == 0 else "history"
 
-    @property
-    def editable(self) -> bool:
-        return self.phase in ("", "pending")
-
     def filter_rows(self) -> None:
-        items = self.groups.get(self.view, [])
+        items = self.history.rows if self.tab else self.files.groups.get(self.mode, [])
         query = self.search.value.casefold()
         rows = [r for r in items if query in f"{r.name} {r.label}".casefold()] if query else items
         if rows != self.rows:
@@ -643,7 +680,7 @@ class Browser(App[None]):
                 "generated": "No generated paths.",
                 "history": "No system generations found.",
             }
-            message = empty[self.view] if self.groups else ""
+            message = empty[self.view] if self.tab or self.files.groups else ""
             self.show_preview("Preview", "No matches · Esc to clear" if query else message)
         self.refresh_bindings()
 
@@ -658,31 +695,37 @@ class Browser(App[None]):
             self.load_preview(row)
         self.refresh_bindings()
 
-    @work(exclusive=True, group="preview")
-    async def load_preview(self, row: Row) -> None:
-        if self.tab == 1:
-            number = int(row.name)
-            previous = self.base or row.previous
-            title = f"#{previous} → #{number}" if previous else f"#{number}"
-            if previous == number:
-                self.show_preview(title, "Select another generation.", row)
-                return
-            if previous is None:
-                self.show_preview(title, Text("No earlier generation."), row)
-                return
-            pair = previous, number
-            if pair not in self.previews:
-                self.show_preview(title, "Loading…", row)
-                await asyncio.sleep(0.035)
-                self.previews[pair] = await asyncio.to_thread(generation_info, previous, number)
-            self.show_preview(title, self.previews[pair], row)
-        else:
+    def load_preview(self, row: Row) -> None:
+        self.workers.cancel_group(self, "preview")
+        if isinstance(row, FileRow):
             title = stark.display_path(row.name)
+            if not row.folder and self.detail is not row:
+                self.show_preview(title, "Press → or double-click to show file contents.", row)
+                return
             self.show_preview(title, "Loading…", row)
-            await asyncio.sleep(0.035)
-            content, size = await asyncio.to_thread(contents, row.name)
-            self.show_preview(title, content, row)
-            self.preview.border_subtitle = size
+            self.preview_file(row)
+            return
+        previous = self.history.base or row.previous
+        title = f"#{previous} → #{row.number}" if previous else f"#{row.number}"
+        if previous == row.number:
+            self.show_preview(title, "Select another generation.", row)
+        elif previous is None:
+            self.show_preview(title, Text("No earlier generation."), row)
+        else:
+            self.show_preview(title, "Loading…", row)
+            self.preview_diff(row, previous)
+
+    @work(group="preview")
+    async def preview_file(self, row: FileRow) -> None:
+        await asyncio.sleep(0.035)
+        content, size = await asyncio.to_thread(contents, row.name, reveal=not row.folder)
+        self.body.update(content)
+        self.preview.border_subtitle = size
+
+    @work(group="preview")
+    async def preview_diff(self, row: HistoryRow, previous: int) -> None:
+        await asyncio.sleep(0.035)
+        self.body.update(await generation_info(previous, row.number))
 
     def show_preview(
         self, title: str, content: str | Text | Syntax, row: Row | None = None
@@ -696,18 +739,18 @@ class Browser(App[None]):
     def show_notice(self, row: Row | None) -> None:
         info = row.info if row else ""
         badge = "View only"
-        if row and self.view == "pending" and self.phase == "restore":
+        if row and self.view == "pending" and self.files.phase == "restore":
             info = "Mounted from /persist."
-        elif row and row.selectable and self.editable:
-            badge = f"{row.info} · {row.tag}"
-            if row.name in self.saved:
+        elif isinstance(row, FileRow) and row.selectable and self.files.editable:
+            badge = f"{row.info} · {'Folder' if row.folder else 'File'}"
+            if row.name in self.files.saved:
                 info = (
                     "Pending · Keep the app closed until restore."
-                    if row.name in self.selected
+                    if row.name in self.files.selected
                     else "Drop on save. Original stays until reboot."
                 )
-            elif row.name in self.selected:
-                info = "Back up the entire folder." if row.tag == "Folder" else "Back up this file."
+            elif row.name in self.files.selected:
+                info = "Back up the entire folder." if row.folder else "Back up this file."
             else:
                 info = "Cleared on reboot."
         self.query_one("#notice").display = bool(info)
@@ -724,34 +767,41 @@ class Browser(App[None]):
         if self.search.has_focus:
             return action in ("dismiss", "accept")
         row = self.current
-        editing = (
-            self.editable
-            and self.view in ("clears", "pending")
-            and not self.detail
-            and bool(self.groups)
-        )
-        selectable = editing and row is not None and row.selectable
-        selected = row is not None and row.name in self.selected
-        browsing = row is not None and not self.detail
-        history = browsing and self.tab == 1
-        changed = editing and self.selected != self.saved
-        return {
-            "filter": self.tab == 0 and not self.detail,
-            "search": not self.detail,
-            "mark": selectable and not selected,
-            "drop": selectable and selected,
-            "reset": editing and bool(self.selected),
-            "open": changed,
-            "accept": self.detail,
-            "prune": self.tab == 1 and not self.detail,
-            "resume": self.phase == "restore",
-            "discard": changed and not self.search.value,
-            "dismiss": self.detail or bool(self.search.value) or self.base is not None,
-            "compare": history,
-            "jump": browsing,
-            "expand": history,
-            "detail": browsing,
-        }.get(action, True)
+        if action == "resume":
+            return self.tab == 0 and self.files.phase == "restore"
+        if self.detail:
+            return action in (
+                "accept",
+                "dismiss",
+                "move",
+                "page",
+                "switch",
+                "reload",
+                "quit",
+                "shortcuts",
+            )
+        if action in ("mark", "drop"):
+            if not isinstance(row, FileRow) or not row.selectable or not self.files.editable:
+                return False
+            return action == ("drop" if row.name in self.files.selected else "mark")
+        if action in ("compare", "expand"):
+            return isinstance(row, HistoryRow)
+        if action in ("jump", "detail"):
+            return row is not None
+        editing = self.files.editable and self.view in ("clears", "pending")
+        if action == "reset":
+            return editing and bool(self.files.selected)
+        if action in ("open", "discard"):
+            return (
+                editing and bool(self.files.changes) and (action == "open" or not self.search.value)
+            )
+        if action == "dismiss":
+            return bool(self.search.value) or self.history.base is not None
+        if action == "filter":
+            return self.tab == 0
+        if action == "prune":
+            return self.tab == 1
+        return action != "accept"
 
     def action_filter(self) -> None:
         modes = list(FILTERS)
@@ -764,9 +814,8 @@ class Browser(App[None]):
         self.listing.highlighted = index % len(self.rows)
 
     def action_compare(self) -> None:
-        if row := self.current:
-            number = int(row.name)
-            self.base = None if self.base == number else number
+        if isinstance(row := self.current, HistoryRow):
+            self.history.base = None if self.history.base == row.number else row.number
             self.load_preview(row)
             self.update_status()
 
@@ -786,25 +835,27 @@ class Browser(App[None]):
 
     def action_dismiss(self) -> None:
         if self.detail:
-            self.detail = False
+            row, self.detail = self.detail, None
+            if isinstance(row, FileRow) and not row.folder:
+                self.load_preview(row)
         elif self.search.value or self.search.has_focus:
             self.search.value = ""
-        elif self.base is not None:
-            self.base = None
+        elif self.history.base is not None:
+            self.history.base = None
             if row := self.current:
                 self.load_preview(row)
             self.update_status()
         self.layout_panels()
 
     def action_discard(self) -> None:
-        self.set_selection(self.saved.copy())
+        self.set_changes(set())
 
     def action_reset(self) -> None:
-        self.set_selection(set())
+        self.set_changes(self.files.saved.copy())
 
-    def set_selection(self, selection: set[str]) -> None:
-        changed = self.selected ^ selection
-        self.selected = selection
+    def set_changes(self, changes: set[str]) -> None:
+        changed = self.files.changes ^ changes
+        self.files.changes = changes
         self.message = ""
         for index, row in enumerate(self.rows):
             if row.name in changed:
@@ -813,22 +864,25 @@ class Browser(App[None]):
         self.update_status()
 
     def action_expand(self) -> None:
-        self.detail = True
+        self.detail = self.current
+        if isinstance(self.detail, FileRow) and not self.detail.folder:
+            self.load_preview(self.detail)
         self.layout_panels()
 
     action_detail = action_expand
 
     def on_click(self, event: events.Click) -> None:
-        if event.widget is self.listing and self.current and "option" in event.style.meta:
-            if event.chain == 2:
-                self.action_expand()
-            elif event.style.meta.get("mark"):
-                self.action_mark()
+        if event.widget is not self.listing or not self.current or "option" not in event.style.meta:
+            return
+        if event.chain == 2:
+            self.action_expand()
+        elif event.style.meta.get("mark"):
+            self.action_mark()
 
     def action_mark(self) -> None:
         row = self.current
-        if row and row.selectable and self.editable:
-            self.set_selection(self.selected ^ {row.name})
+        if isinstance(row, FileRow) and row.selectable and self.files.editable:
+            self.set_changes(self.files.changes ^ {row.name})
 
     action_drop = action_mark
 
@@ -839,7 +893,7 @@ class Browser(App[None]):
             self.action_dismiss()
 
     def action_open(self) -> None:
-        self.push_screen(KeepDialog(sorted(self.selected), self.saved), self.kept)
+        self.push_screen(KeepDialog(sorted(self.files.selected), self.files.saved), self.kept)
 
     def action_resume(self) -> None:
         self.push_screen(KeepDialog([]), self.kept)
@@ -847,12 +901,13 @@ class Browser(App[None]):
     def kept(self, saved: bool | None) -> None:
         if not saved:
             return
-        if self.phase == "restore":
+        if self.files.phase == "restore":
             message = "Restored."
-        elif self.selected:
+        elif self.files.selected:
             message = NEXT_BOOT
         else:
             message = "Pending cleared. If already built, rerun stark boot."
+        self.files = Files()
         self.action_reload(message)
 
     def action_prune(self) -> None:

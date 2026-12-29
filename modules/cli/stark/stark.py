@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
 import fcntl
 import os
 import re
@@ -12,7 +13,7 @@ import sys
 import time
 import tomllib
 from collections.abc import Iterator
-from contextlib import nullcontext
+from contextlib import nullcontext, suppress
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -179,13 +180,6 @@ def generation_roles(generations: dict[int, Path], profile: int) -> dict[int, li
     return roles
 
 
-def generation_pairs(generations: dict[int, Path]) -> Iterator[tuple[int, int | None]]:
-    previous = None
-    for number in generations:
-        yield number, previous
-        previous = number
-
-
 def protected_generations(roles: dict[int, list[str]], keep: int) -> set[int]:
     return set(sorted(roles)[-keep:]) | {n for n, labels in roles.items() if labels}
 
@@ -203,10 +197,11 @@ def generation_rows() -> Iterator[Generation]:
     generations, profile = system_generations()
     roles = generation_roles(generations, profile)
     protected = protected_generations(roles, MIN_GENERATIONS)
-    for number, previous in generation_pairs(generations):
-        link = generations[number]
+    previous = None
+    for number, link in generations.items():
         date = time.strftime("%Y-%m-%d %H:%M", time.localtime(link.lstat().st_mtime))
         yield Generation(number, date, roles[number], previous, number in protected)
+        previous = number
 
 
 def list_generations() -> None:
@@ -214,32 +209,39 @@ def list_generations() -> None:
         print(f"{row.number}\t{row.timestamp}  {', '.join(row.roles)}".rstrip())
 
 
-def diff_output(numbers: list[int], *, color: bool = False) -> str:
+async def diff_output(numbers: list[int], *, color: bool = False) -> str:
     generations, profile = system_generations()
     if len(numbers) > 2 or not all(n in generations for n in numbers):
         raise ValueError("Specify up to two existing generations. See: stark list")
     if len(numbers) < 2:
         selected = numbers[0] if numbers else profile
-        previous = next(prev for n, prev in generation_pairs(generations) if n == selected)
+        previous = max((n for n in generations if n < selected), default=None)
         if previous is None:
             if numbers:
                 return "Oldest generation; nothing to compare.\n"
             raise ValueError("No previous system generation.")
         numbers = [previous, selected]
     paths = [generations[n].resolve(strict=True) for n in numbers]
+    args = ["dix", "diff", "--full"]
+    if color:
+        args.append("--color=always")
+    process = await asyncio.create_subprocess_exec(
+        *args, *paths, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
+    )
     try:
-        args = ["dix", "diff", "--full"]
-        if color:
-            args.append("--color=always")
-        return subprocess.check_output([*args, *paths], text=True, stderr=subprocess.PIPE)
-    except subprocess.CalledProcessError as error:
-        raise ValueError(
-            error.stderr.strip() or f"dix failed (exit {error.returncode})."
-        ) from error
+        output, error = await process.communicate()
+    except asyncio.CancelledError:
+        with suppress(ProcessLookupError):
+            process.kill()
+        await process.communicate()
+        raise
+    if process.returncode:
+        raise ValueError(error.decode().strip() or f"dix failed (exit {process.returncode}).")
+    return output.decode()
 
 
 def diff(numbers: list[int]) -> None:
-    print(diff_output(numbers), end="")
+    print(asyncio.run(diff_output(numbers)), end="")
 
 
 def efi_overrides() -> str | None:

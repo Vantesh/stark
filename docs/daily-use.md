@@ -9,8 +9,9 @@ Run `stark` as your user. `?` lists shortcuts, `/` searches and `q` quits.
 - **History (`2`):** Press `c` to compare the selected generation with others
   as you move. `Esc` returns to adjacent comparisons.
 
-Double-click or press `→` to expand a preview. `/` marks a folder, `@` a
-symbolic link and `≥` a partial size.
+Folder listings appear automatically. Double-click or press `→` to read a
+file or expand a preview. `Esc` hides the contents. `/` marks a folder,
+`@` a symbolic link and `≥` a partial size.
 
 ## Desktop
 
