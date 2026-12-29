@@ -20,11 +20,9 @@ let
     "imv"
     "mpv"
   ];
-  privateWindows = lib.concatStringsSep "|" [
-    "${bitwarden}.+"
+  authPrompts = lib.concatStringsSep "|" [
     "(org\\.gnupg\\.)?pinentry.*"
     "(org\\.kde\\.)?polkit-.*"
-    "gcr-prompter"
   ];
 in
 {
@@ -57,7 +55,13 @@ in
     (centeredFloat "(${floatingApps})" 0.75 0.8)
     (centeredFloat "${bitwarden}Default" 0.3 0.6)
     {
-      match.app_id = "^(${privateWindows})$";
+      match.app_id = "^(${authPrompts})$";
+      default_pinned = true;
+      default_focused = true;
+      block_capture = true;
+    }
+    {
+      match.app_id = "^(${bitwarden}.+|gcr-prompter)$";
       block_capture = true;
     }
     {
