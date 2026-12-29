@@ -7,7 +7,7 @@
     };
     idle =
       let
-        hibernate = osConfig.systemd.sleep.settings.Sleep.AllowHibernation or false;
+        hibernate = osConfig.systemd.sleep.settings.Sleep.AllowHibernation;
       in
       {
         pre_action_fade_seconds = 5;

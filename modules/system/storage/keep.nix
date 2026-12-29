@@ -15,15 +15,7 @@ let
       assert builtins.match "0[0-7]{3}" mode != null || throw "Invalid mode for ${path}";
       assert
         lib.any (root: lib.hasPrefix "${root}/" path) (lib.attrValues config.lib.stark.xdg)
-        && builtins.match "[a-zA-Z0-9_.+/-]+" path != null
-        && lib.all (
-          part:
-          !builtins.elem part [
-            ""
-            "."
-            ".."
-          ]
-        ) (lib.splitString "/" path)
+        && config.lib.stark.safeRelativePath path
         || throw "Invalid Keep path: ${path}";
       {
         ${kind} = path;

@@ -169,11 +169,12 @@ def check_signatures(usage: list[Device]):
 
     btrfs = {node["path"] for node in usage if node["fstype"] == "btrfs"}
     for signature in signatures:
-        if signature["type"] == "btrfs":
-            matches = [path for path in paths if Path(path).name == signature.get("device")]
-            if len(matches) != 1:
-                raise ValueError("Cannot identify the Btrfs device.")
-            btrfs.add(matches[0])
+        if signature["type"] != "btrfs":
+            continue
+        matches = [path for path in paths if Path(path).name == signature.get("device")]
+        if len(matches) != 1:
+            raise ValueError("Cannot identify the Btrfs device.")
+        btrfs.add(matches[0])
     # The superblock counts even disconnected devices.
     for path in btrfs:
         info = seed.output("sudo", "btrfs", "inspect-internal", "dump-super", path)

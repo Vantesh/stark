@@ -44,7 +44,7 @@ def checked_checkout() -> Path:
     checkout = checkout_path()
     metadata = checkout / ".git"
     invalid = f"Expected a Git checkout at {checkout}."
-    if metadata.is_symlink() or not metadata.is_dir():
+    if not metadata.is_dir(follow_symlinks=False):
         raise ValueError(invalid)
     os.environ.pop("TACK_DIR", None)
     for name in subprocess.check_output(
@@ -83,7 +83,7 @@ def list_pins() -> None:
 
 def checkout_lock(checkout: Path):
     if (POLICY / "home-state.json").is_file():
-        keep.check_location(storage.read_policy(POLICY))
+        keep.checked_policy(POLICY)
         return keep.transaction()
     # Standalone Stark can build a checkout before storage has been installed.
     return storage.locked(checkout)

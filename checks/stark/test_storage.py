@@ -219,6 +219,12 @@ def test_host_manifests_have_unique_keys():
         json.loads(path.read_text(), object_pairs_hook=keep.unique_keys)
 
 
+def test_storage_paths():
+    assert storage.safe_relative_path(".config/app-1/data_v2+backup")
+    for name in ("", ".", "..", "/root", "a/", "a//b", "a/./b", "a/../b", "a b"):
+        assert not storage.safe_relative_path(name)
+
+
 def test_keep_duplicate_keys(checkout):
     before = '{"directories":{},"files":{".config/key":"0600",".config/key":"0644"}}'
     checkout.write_text(before)

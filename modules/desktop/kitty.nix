@@ -44,7 +44,7 @@
     action launch --type=background xdg-terminal-exec -- ssh -- $URL
   '';
 
-  # Noctalia #5566 fixes apply, but undo still edits the read-only kitty.conf.
+  # Noctalia's built-in undo script writes to the read-only kitty.conf.
   programs.noctalia.settings.theme.templates.user.kitty = {
     input_path = "${osConfig.programs.noctalia.package}/share/noctalia/assets/templates/kitty/kitty.conf";
     output_path = "$XDG_CONFIG_HOME/kitty/themes/noctalia.conf";

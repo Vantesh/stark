@@ -86,6 +86,13 @@ def overlaps(a: Path, b: Path) -> bool:
     return a.is_relative_to(b) or b.is_relative_to(a)
 
 
+def safe_relative_path(name: str) -> bool:
+    return all(
+        part not in (".", "..") and re.fullmatch(r"[a-zA-Z0-9_.+-]+", part)
+        for part in name.split("/")
+    )
+
+
 @dataclass(frozen=True)
 class HomeState:
     home: Path
@@ -155,7 +162,7 @@ class Policy:
     def declaration_conflict(self, path: Path) -> str:
         if not any(root in path.parents for root in self.state.roots):
             return "Outside app data. Move personal files to ~/Documents."
-        if any(not re.fullmatch(r"[a-zA-Z0-9_.+-]+", part) or part == ".." for part in path.parts):
+        if not safe_relative_path(str(path)):
             return "Unsupported path in the Nix storage policy."
         if path in self.state.shared:
             return "Shared with generated settings. Back up personal settings manually."
@@ -284,7 +291,7 @@ def inventory(policy: Policy, *pending: Path) -> list[Entry]:
                         if not expected(mode) or relative not in mounted:
                             results.append(Entry("unverified", relative, "Wrong mount or type"))
                             continue
-                    if relative in mounted and relative not in durable and relative != state.cache:
+                    elif relative in mounted and relative != state.cache:
                         results.append(Entry("unverified", relative, "Unexpected mount"))
                         continue
                     if stat.S_ISLNK(mode):

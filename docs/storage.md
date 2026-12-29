@@ -3,8 +3,9 @@
 ## Persistence
 
 `/` resets at boot. Run `stark inspect home --filter persistent` as your user
-and save work in `durable` paths. This checks current mounts. If `stark list`
-shows a different generation for the next boot, its rules may differ.
+and save work in `durable` paths. This checks current mounts. A different
+generation may use different rules. Check `sudo bootctl list` for the next
+boot entry, including any EFI override.
 
 Filters for `stark inspect home --filter NAME`:
 
@@ -50,8 +51,9 @@ Run `stark` and open **Files → Temporary**:
 | `x` | Clear all choices, including hidden results. Review and save to apply. |
 | `Esc` in the unfiltered list | Undo unsaved edits |
 
-Saved choices `[x]` stay **Pending** until reboot. Dropping one leaves the
-original in place until then. **Kept** files are unaffected.
+Saved choices `[x]` stay in **Pending** through reboot and move to **Kept**
+after a successful restore. Dropping a choice before reboot leaves the
+original in place until reboot. **Kept** files are unaffected.
 
 Or preview permissions and back up from the shell:
 

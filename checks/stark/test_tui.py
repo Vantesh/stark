@@ -286,6 +286,9 @@ async def test_missing_pending_cannot_restore(browser, monkeypatch):
     tui.keep.pending().mkdir(parents=True)
     monkeypatch.setattr(tui.keep, "pending_paths", lambda: {"missing": "digest"})
     async with browser.run_test() as pilot:
+        await browser.workers.wait_for_complete()
+        assert browser.rows
+        assert not any(row.selectable for row in browser.rows)
         await pilot.press("space", "tab", "R")
         assert browser.current.name == "missing"
         assert "missing" in browser.info.content

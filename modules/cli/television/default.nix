@@ -16,14 +16,6 @@ in
 {
   programs.television = {
     enable = true;
-    # Cargo now puts Television's generated manual under the release profile.
-    package = pkgs.television.overrideAttrs (old: {
-      postInstall =
-        let
-          target = "target/${pkgs.stdenv.hostPlatform.rust.cargoShortTarget}";
-        in
-        builtins.replaceStrings [ "${target}/assets" ] [ "${target}/release/assets" ] old.postInstall;
-    });
     # File previews also work without the standalone Bat configuration.
     extraPackages = [ pkgs.bat ];
     settings = lib.importTOML ./config.toml;

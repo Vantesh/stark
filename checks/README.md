@@ -25,7 +25,8 @@ nix build --no-link .#checks.x86_64-linux.links
 
 ## Fingerprint
 
-[CI](../.github/workflows/ci.yml) builds the Jarvis driver separately:
+[CI](../.github/workflows/ci.yml) builds the Jarvis fingerprint package
+when its output path changes or the base package can’t be evaluated:
 
 ```sh
 nix build -L --no-link .#nixosConfigurations.jarvis.config.services.fprintd.package

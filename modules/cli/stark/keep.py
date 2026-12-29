@@ -40,6 +40,10 @@ class Inventory:
     saved: set[str]
     phase: str
 
+    @property
+    def editable(self) -> bool:
+        return self.phase in ("", "pending")
+
     def matches(self, entry: storage.Entry, mode: str) -> bool:
         if str(entry.relative) in self.saved:
             if mode == "pending" or (mode == "unverified" and self.phase == "unverified"):
@@ -49,18 +53,15 @@ class Inventory:
         return entry.outcome == mode
 
 
-def check_edit() -> None:
-    if pending().with_name("editing").exists(follow_symlinks=False):
-        raise ValueError(
-            f"Interrupted Keep edit. Compare pending and previous-* in {pending().parent} "
-            "with persist.json. See docs/recovery.md#app-data."
-        )
-
-
 @contextmanager
 def transaction(*, shared: bool = False) -> Generator[int]:
-    with storage.locked(pending().parents[1], shared=shared) as fd:
-        check_edit()
+    backup = pending()
+    with storage.locked(backup.parents[1], shared=shared) as fd:
+        if backup.with_name("editing").exists(follow_symlinks=False):
+            raise ValueError(
+                f"Interrupted Keep edit. Compare pending and previous-* in {backup.parent} "
+                "with persist.json. See docs/recovery.md#app-data."
+            )
         yield fd
 
 
@@ -111,6 +112,12 @@ def check_location(policy: storage.Policy) -> None:
         raise ValueError("Expected a persistent Stark state directory without redirected backups.")
     if any(mount.is_relative_to(backup.parent) for mount in policy.table):
         raise ValueError("Unexpected mount in the backup folder.")
+
+
+def checked_policy(directory: Path) -> storage.Policy:
+    policy = storage.read_policy(directory)
+    check_location(policy)
+    return policy
 
 
 def check_closed(*targets: Path) -> None:
@@ -234,9 +241,9 @@ def apply_config(
             stderr=subprocess.PIPE if quiet else None,
         )
         proposed = storage.home_state(output)
-        if proposed.home != Path.home() or proposed.state_home / "stark" != pending().parents[1]:
-            raise ValueError("No matching home in this checkout.")
         backup = pending()
+        if proposed.home != Path.home() or proposed.state_home / "stark" != backup.parents[1]:
+            raise ValueError("No matching home in this checkout.")
         if proposed.durable.get(backup.parents[1].relative_to(proposed.home)) != "directory":
             raise ValueError("This checkout does not persist the Keep backup directory.")
         if any(Path(name) in proposed.durable for name in dropped):
@@ -408,8 +415,7 @@ def prepare(
         review(Edit([str(path) for path in paths], sorted(dropped)))
     else:
         confirm("Save backup and update configuration?")
-    policy = storage.read_policy(directory)
-    check_location(policy)
+    policy = checked_policy(directory)
     for path in paths:
         relative_path(str(path), home)
     for path in paths + list(map(Path, saved)):
@@ -621,7 +627,7 @@ def archive_backup(label: str) -> Path:
 
 def pending_paths() -> dict[str, str]:
     manifest = pending() / "manifest.json"
-    if not manifest.is_file() or manifest.is_symlink():
+    if not manifest.is_file(follow_symlinks=False):
         raise ValueError("No pending backup.")
     saved = json.loads(manifest.read_text(), object_pairs_hook=unique_keys)
     if (
@@ -631,11 +637,7 @@ def pending_paths() -> dict[str, str]:
         or not isinstance(saved.get("paths"), dict)
         or not saved["paths"]
         or any(
-            not re.fullmatch(r"[a-zA-Z0-9_.+-]+(?:/[a-zA-Z0-9_.+-]+)*", name)
-            or ".." in Path(name).parts
-            or str(Path(name)) != name
-            or name == "."
-            or not isinstance(digest, str)
+            not storage.safe_relative_path(name) or not isinstance(digest, str)
             for name, digest in saved["paths"].items()
         )
     ):
@@ -663,8 +665,7 @@ def resume(
         review(Restore(list(paths)))
     else:
         confirm("Restore to these verified mounts?")
-    policy = storage.read_policy(directory)
-    check_location(policy)
+    policy = checked_policy(directory)
     check_closed(*targets)
     verify = len(paths) > 1
     for raw, digest in paths.items():
@@ -672,8 +673,7 @@ def resume(
         if complete:
             continue
         # Recheck immediately before writing, even after a long verification.
-        policy = storage.read_policy(directory)
-        check_location(policy)
+        policy = checked_policy(directory)
         if reason := policy.restore_restriction(Path(raw), folder=backup.is_dir()):
             raise ValueError(f"{raw}: {reason}")
         check_closed(target)
@@ -685,8 +685,7 @@ def resume(
             target = policy.state.home / raw
             if fingerprint(target)[0] != digest:
                 raise ValueError(f"Restore verification failed: {target}")
-    policy = storage.read_policy(directory)
-    check_location(policy)
+    policy = checked_policy(directory)
     for raw in paths:
         if reason := policy.restore_restriction(Path(raw), folder=(pending() / raw).is_dir()):
             raise ValueError(f"{raw}: {reason}")
@@ -704,8 +703,7 @@ def run(
     baseline: set[str] | None = None,
     checkout: Path | None = None,
 ) -> None:
-    policy = storage.read_policy(directory)
-    check_location(policy)
+    policy = checked_policy(directory)
     with transaction():
         if archive:
             if not pending().is_dir():

@@ -70,7 +70,7 @@ Close the application. **Don’t restore to tmpfs.**
 
 **Interrupted Keep edit:** Wait for any running edit to finish. If
 `$XDG_STATE_HOME/stark/keep/editing` exists, **don’t reboot or rebuild yet**.
-Stark blocks builds and activation while the marker exists. Copy the entire
+Stark blocks updates, builds and activation while the marker exists. Copy the entire
 `keep` directory, the host’s `persist.json` and any adjacent `.keep-*` files
 (displaced versions of the configuration) to safe persistent storage.
 Compare the manifests in `pending`, `tmp*/backup`, `previous-*` and
@@ -87,8 +87,9 @@ After an interruption, leave `.writable-*` files in the pending backup in
 place. Run `stark keep --resume` to finish the copy and restore read-only
 permissions. Keep skips matching files and refuses unrelated changes.
 
-`stark keep --archive` saves the backup without restoring or changing the
-configuration. Archived, failed and restored copies sit beside `pending`.
+`stark keep --archive` sets the backup aside without changing the
+configuration. It refuses to run while a permission change is unfinished.
+Archived, failed and restored copies sit beside `pending`.
 
 **Manual restore:** Verify the destination with `stark inspect home --filter persistent`
 and `findmnt -T PATH`. If the path isn’t persistent,
@@ -107,8 +108,9 @@ app data, such as a browser profile’s keyring. Skip generated files and links.
 
 ## Interrupted prune
 
-**Wait for `stark prune` to finish.** Keep `.stark-prune` links until
-recovery succeeds. They protect generations from garbage collection.
+**Wait for `stark prune` to finish.** The `.stark-prune` directory blocks
+`stark test`, `stark boot`, `stark switch` and further pruning. Keep its
+links until recovery succeeds. They protect generations from garbage collection.
 
 1. Run `cd /nix/var/nix/profiles`, then `sudo ls -la .stark-prune`.
 2. Use `readlink` to compare each saved `system-N-link` with the link of

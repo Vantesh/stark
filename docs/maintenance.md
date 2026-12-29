@@ -61,8 +61,10 @@ Commit or stash changes in `.tack/` first. For authenticated updates without
 | `stark update core` | Core group |
 | `stark update --exclude nixpkgs` | All except Nixpkgs |
 
-Updates run `nix flake check -L` unless the deployed checkout is unchanged.
-Review `git diff HEAD -- .tack/` before rebuilding and committing.
+Updates skip `nix flake check -L` only when the tracked checkout is clean
+and its revision matches both the active system and the system profile.
+Review `git diff HEAD -- .tack/` and run `stark build` before committing.
+The flake checks evaluate each host but don’t build every kernel module.
 
 ## Firmware
 

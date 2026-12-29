@@ -18,14 +18,9 @@ def valid_host(directory: Path):
     policy = directory / "persist.json"
     return (
         re.fullmatch(HOST["hostname"], directory.name) is not None
-        and not directory.is_symlink()
-        and directory.is_dir()
-        and not policy.is_symlink()
-        and (not policy.exists() or policy.is_file())
-        and all(
-            not (directory / name).is_symlink() and (directory / name).is_file()
-            for name in HOST["files"]
-        )
+        and directory.is_dir(follow_symlinks=False)
+        and (not policy.exists(follow_symlinks=False) or policy.is_file(follow_symlinks=False))
+        and all((directory / name).is_file(follow_symlinks=False) for name in HOST["files"])
     )
 
 

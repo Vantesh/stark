@@ -69,7 +69,7 @@ class HistoryRow:
 Row = FileRow | HistoryRow
 
 
-def home_row(entry: storage.Entry, label: str = "") -> FileRow:
+def home_row(entry: storage.Entry, label: str, *, editable: bool) -> FileRow:
     name = str(entry.relative)
     if entry.blocked or entry.outcome != "clears":
         return FileRow(
@@ -85,7 +85,7 @@ def home_row(entry: storage.Entry, label: str = "") -> FileRow:
         purpose = "App state, history or logs"
     elif entry.relative.is_relative_to(".local/share"):
         purpose = "App data or user content"
-    return FileRow(name, purpose, entry.folder, selectable=True, label=label)
+    return FileRow(name, purpose, entry.folder, selectable=editable, label=label)
 
 
 def file_rows(state: keep.Inventory, mode: str) -> list[FileRow]:
@@ -97,7 +97,7 @@ def file_rows(state: keep.Inventory, mode: str) -> list[FileRow]:
         label = ""
         if path.parent in LOCATIONS and apps[path.name] > 1:
             label = f"{path.name} · {LOCATIONS[path.parent]}"
-        rows.append(home_row(entry, label))
+        rows.append(home_row(entry, label, editable=state.editable))
     return sorted(rows, key=lambda row: (not row.label, row.label.partition(" · ")[0].casefold()))
 
 
@@ -109,22 +109,19 @@ class Files:
     changes: set[str] = field(default_factory=set)
 
     @property
-    def editable(self) -> bool:
-        return bool(self.groups) and self.phase in ("", "pending")
-
-    @property
     def selected(self) -> set[str]:
         return self.saved ^ self.changes
 
     def reload(self) -> "Files":
         state = keep.inventory(stark.POLICY)
         fresh = Files({mode: file_rows(state, mode) for mode in FILTERS}, state.phase)
-        if fresh.editable:
-            fresh.saved = state.saved
-            if state.saved == self.saved:
-                fresh.changes = self.changes.intersection(
-                    row.name for row in fresh.groups["clears"] if row.selectable
-                )
+        if not state.editable:
+            return fresh
+        fresh.saved = state.saved
+        if state.saved == self.saved:
+            fresh.changes = self.changes.intersection(
+                row.name for row in fresh.groups["clears"] if row.selectable
+            )
         return fresh
 
     def status(self) -> str:
@@ -636,8 +633,7 @@ class Browser(App[None]):
     def prompt(self, row: Row) -> Text:
         if isinstance(row, HistoryRow):
             return Text("  ".join(filter(None, (f"#{row.name}", row.label, row.tag))))
-        markable = row.selectable and self.files.editable
-        if markable:
+        if row.selectable:
             saved = row.name in self.files.saved
             if row.name in self.files.changes:
                 prefix = "[-] " if saved else "[+] "
@@ -647,7 +643,7 @@ class Browser(App[None]):
             prefix = " —  " if self.mode == "clears" else ""
         suffix = "/" if row.folder else ""
         prompt = Text(prefix + stark.display_path(row.label or row.name) + suffix)
-        if markable:
+        if row.selectable:
             prompt.apply_meta({"mark": True}, 0, 3)
         return prompt
 
@@ -741,7 +737,7 @@ class Browser(App[None]):
         badge = "View only"
         if row and self.view == "pending" and self.files.phase == "restore":
             info = "Mounted from /persist."
-        elif isinstance(row, FileRow) and row.selectable and self.files.editable:
+        elif isinstance(row, FileRow) and row.selectable:
             badge = f"{row.info} · {'Folder' if row.folder else 'File'}"
             if row.name in self.files.saved:
                 info = (
@@ -781,14 +777,14 @@ class Browser(App[None]):
                 "shortcuts",
             )
         if action in ("mark", "drop"):
-            if not isinstance(row, FileRow) or not row.selectable or not self.files.editable:
+            if not isinstance(row, FileRow) or not row.selectable:
                 return False
             return action == ("drop" if row.name in self.files.selected else "mark")
         if action in ("compare", "expand"):
             return isinstance(row, HistoryRow)
         if action in ("jump", "detail"):
             return row is not None
-        editing = self.files.editable and self.view in ("clears", "pending")
+        editing = self.view in ("clears", "pending")
         if action == "reset":
             return editing and bool(self.files.selected)
         if action in ("open", "discard"):
@@ -881,7 +877,7 @@ class Browser(App[None]):
 
     def action_mark(self) -> None:
         row = self.current
-        if isinstance(row, FileRow) and row.selectable and self.files.editable:
+        if isinstance(row, FileRow) and row.selectable:
             self.set_changes(self.files.changes ^ {row.name})
 
     action_drop = action_mark

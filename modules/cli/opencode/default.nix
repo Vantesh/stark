@@ -79,7 +79,7 @@
         };
       };
 
-      imports = lib.optional (osConfig.programs.umbriel.enable or false) {
+      imports = lib.optional osConfig.programs.umbriel.enable {
         programs.opencode.cli.theme = {
           name = "matugen";
           mode = "system";

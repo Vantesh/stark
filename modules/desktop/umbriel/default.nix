@@ -45,7 +45,10 @@ in
       options.desktop.umbriel = lib.mkOption { inherit (toml) type; };
       config = {
         desktop.umbriel.include.optional.files = [ "noctalia.toml" ];
-        home.packages = [ pkgs.libnotify ];
+        home.packages = [
+          pkgs.libnotify
+          pkgs.jq
+        ];
         xdg.configFile."umbriel/config.toml".source = toml.generate "umbriel.toml" config.desktop.umbriel;
       };
     };

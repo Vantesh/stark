@@ -5,7 +5,8 @@
 `flake.nix` loads the pins in `.tack/` and exposes systems, packages, the
 installer and dev tools. `hosts/default.nix` turns `hosts/friday/` into
 `nixosConfigurations.friday` if the name passes `installer/host.json` and
-both `default.nix` and `hardware.nix` are regular files.
+`default.nix` and `hardware.nix` are regular files. If present, `persist.json`
+must also be a regular file.
 
 Each `lib.nixosSystem` gets the host config, shared `identity.nix`, pins and
 optional `hosts/NAME/persist.json`. Hosts [import modules directly](configuration.md#modules).
@@ -35,9 +36,11 @@ secret decryption and boot signing so you can [restore keys](security.md).
 
 ## Generations
 
-`stark boot` selects the next generation. `stark switch` also activates it
-now. Compare `/run/booted-system/src` with `/run/current-system/src` to see
-what changed since boot. Each generation records its revision in `stark-source`.
+`stark boot` updates the system profile and boot menu. `stark switch` also
+activates the generation immediately. EFI overrides can change which entry
+boots. Compare `/run/booted-system/src` with `/run/current-system/src` to see
+what changed since boot. `stark-source` identifies the Git revision for a
+clean checkout or the source snapshot for a dirty checkout or installation.
 
 Rollback leaves persistent data alone. An older service may fail to read
 a database upgraded by a newer release.

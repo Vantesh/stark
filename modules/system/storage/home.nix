@@ -52,13 +52,17 @@ let
     assert lib.length paths == lib.length (lib.unique paths) || throw "Duplicate home state path";
     map (checkedPath true) directories;
   mountedFiles = map (checkedPath false) files;
-  safe = part: part != "." && part != ".." && builtins.match "[a-zA-Z0-9_.+-]+" part != null;
+  safeRelativePath =
+    path:
+    lib.all (part: part != "." && part != ".." && builtins.match "[a-zA-Z0-9_.+-]+" part != null) (
+      lib.splitString "/" path
+    );
   relative =
     path:
     let
       name = lib.removePrefix prefix path;
     in
-    if !lib.hasPrefix prefix path || !lib.all safe (lib.splitString "/" name) then
+    if !lib.hasPrefix prefix path || !safeRelativePath name then
       throw "Unsafe home state path: ${path}"
     else
       name;
@@ -85,6 +89,8 @@ let
       name;
 in
 {
+  lib.stark.safeRelativePath = safeRelativePath;
+
   assertions = [
     {
       assertion = builtins.match "/home/[a-z_][a-z0-9_-]{0,30}" loginHome != null;
@@ -92,7 +98,7 @@ in
     }
     {
       assertion = lib.all (mode: mode == "700" || mode == "0700") [
-        config.users.users.${user}.homeMode
+        login.homeMode
         config.systemd.tmpfiles.settings.preservation."/persist${loginHome}".d.mode
       ];
       message = "Stark requires 0700 on both ${loginHome} and /persist${loginHome}.";

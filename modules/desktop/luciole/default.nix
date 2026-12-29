@@ -6,7 +6,6 @@
   ...
 }:
 {
-  # Upstream includes Glycin loaders and Bubblewrap for thumbnailers.
   # Luciole uses GVfs for trash and remote folders.
   services.gvfs.enable = true;
   xdg.portal = {

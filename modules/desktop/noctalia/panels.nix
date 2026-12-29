@@ -57,7 +57,7 @@ in
             variant = "destructive";
           }
         ]
-        ++ lib.optional (osConfig.systemd.sleep.settings.Sleep.AllowHibernation or false) {
+        ++ lib.optional osConfig.systemd.sleep.settings.Sleep.AllowHibernation {
           action = "command";
           shortcut = "6";
           countdown_seconds = 3.0;
