@@ -47,7 +47,8 @@ def home(policy, monkeypatch):
     monkeypatch.setenv("XDG_STATE_HOME", str(path / ".state"))
     user = {
         "home": str(path),
-        "directories": [".config/editor", ".state/stark", "Projects"],
+        "stateHome": str(path / ".state"),
+        "directories": [".config/editor", "Projects"],
         "files": [".data/history"],
         "cache": ".local/cache",
         "templates": [],
@@ -67,6 +68,10 @@ def home(policy, monkeypatch):
             "btrfs", Path("/@saved") / path.relative_to("/") / rel, "0:2"
         )
     monkeypatch.setattr(storage, "mounts", lambda: mounts)
+    # Model each bind's live inode separately from the recorded mount table.
+    monkeypatch.setattr(
+        Path, "samefile", lambda self, other: self in mounts or self.parent in mounts
+    )
     return path
 
 
@@ -107,7 +112,7 @@ def test_home_rejects_wrong_cache_source(home):
     cache = home / ".local/cache"
     cache.mkdir(parents=True)
     storage.mounts()[cache] = storage.Mount("btrfs", Path(f"/@scratch{home}/.cache"), "0:3")
-    assert [(e.relative, e.label) for e in storage.inventory(home.parent)] == [
+    assert [(e.relative, e.label) for e in keep.inventory(home.parent).entries] == [
         (Path(".local/cache"), "unverified")
     ]
 
@@ -122,10 +127,10 @@ def test_template_siblings_remain_visible(home):
     (home / kde).touch()
     custom = output.with_name("custom.conf")
     (home / custom).touch()
-    entries = {e.relative: e for e in storage.inventory(home.parent)}
+    entries = {e.relative: e for e in keep.inventory(home.parent).entries}
     assert entries[output].label == "generated"
     assert entries[kde].outcome == "clears"
-    assert "Noctalia" in entries[kde].blocked
+    assert entries[kde].blocked
     assert entries[custom].outcome == "clears"
     assert not entries[custom].blocked
     policy = storage.read_policy(home.parent)
@@ -133,14 +138,32 @@ def test_template_siblings_remain_visible(home):
     assert policy.restriction(output)
 
 
-def test_nested_mount_is_not_disposable(home):
+@pytest.mark.parametrize("fs", ["ext4", "tmpfs"])
+def test_nested_mount_is_not_disposable(home, fs):
     nested = home / ".data/app/disk"
     nested.mkdir(parents=True)
-    storage.mounts()[nested] = storage.Mount("ext4", Path("/"), "8:1")
+    storage.mounts()[nested] = storage.Mount(fs, Path("/"), "8:1")
     assert storage.read_policy(home.parent).restriction(Path(".data/app"))
-    assert [(e.relative, e.label) for e in storage.inventory(home.parent)] == [
+    assert storage.read_policy(home.parent).restriction(Path(".data/app/disk/child"))
+    assert [(e.relative, e.label) for e in keep.inventory(home.parent).entries] == [
         (Path(".data/app/disk"), "unverified")
     ]
+
+
+@pytest.mark.parametrize("name", [".local/cache", "Projects"])
+def test_nested_mount_invalidates_persistent_tree(home, name):
+    nested = home / name / "other"
+    nested.mkdir(parents=True)
+    storage.mounts()[nested] = storage.Mount("tmpfs", Path("/"), "0:5")
+    entries = {str(e.relative): e.label for e in keep.inventory(home.parent).entries}
+    assert entries[name] == "unverified"
+
+
+def test_home_rejects_wrong_bind_types(home):
+    (home / ".data/history").mkdir(parents=True)
+    (home / "Projects").touch()
+    entries = {str(e.relative): e.label for e in keep.inventory(home.parent).entries}
+    assert entries == {"Projects": "unverified", ".data/history": "unverified"}
 
 
 def test_keep_rejects_durable_ancestors_and_descendants(home):
@@ -171,6 +194,9 @@ def checkout(home, monkeypatch):
     monkeypatch.setattr(stark, "checked_checkout", lambda: home.parent)
     monkeypatch.setattr("builtins.input", lambda _: "y")
     (home / ".state/stark").mkdir(parents=True)
+    state = proposed(home)
+    state["directories"].append(".state/stark")
+    (home.parent / "home-state.json").write_text(json.dumps(state))
     (home / ".data/app").mkdir(parents=True)
     (home / ".data/app/db").write_text("original")
     file = Path("hosts") / os.uname().nodename / "persist.json"
@@ -327,7 +353,7 @@ def test_keep_rejects_existing_or_redirected_storage(home, checkout):
         stark.dispatch(["keep", ".data/app", "--dry-run"])
     saved.rename(saved.with_name("old"))
     saved.touch()
-    app = next(e for e in storage.inventory(home.parent) if e.relative == Path(".data/app"))
+    app = next(e for e in keep.inventory(home.parent).entries if e.relative == Path(".data/app"))
     assert app.outcome == "clears"
     assert app.blocked
     saved.unlink()
@@ -354,6 +380,12 @@ def test_interrupted_keep_blocks_edits_and_restore(home, checkout, pending_app):
     for args in [["keep", ".data/preferences"], ["keep", "--resume"], ["inspect", "home"]]:
         with pytest.raises(ValueError, match=r"Interrupted.*recovery\.md"):
             stark.dispatch(args)
+
+
+def test_inventory_rejects_missing_stark_bind(home, checkout):
+    (home / ".state/stark").rmdir()
+    with pytest.raises(ValueError, match="persistent"):
+        stark.dispatch(["inspect"])
 
 
 @pytest.mark.parametrize("symlink", [False, True])
@@ -454,7 +486,12 @@ def test_keep_resume_checks_mount_and_conflicts(home, checkout, monkeypatch):
     mount = storage.mounts().pop(target)
     assert keep.inventory(stark.POLICY).phase == "unverified"
     storage.mounts()[target] = mount
-    entries = {entry.relative: entry for entry in storage.inventory(home.parent)}
+    with (
+        patch.object(Path, "samefile", lambda self, other: self != target),
+        pytest.raises(ValueError, match="not mounted"),
+    ):
+        stark.dispatch(["keep", "--resume"])
+    entries = {entry.relative: entry for entry in keep.inventory(home.parent).entries}
     assert entries[Path(".data/app/db")].outcome == "persistent"
     with pytest.raises(ValueError, match="managed"):
         keep.run([], False, stark.POLICY, False, baseline={".data/app/db"})
@@ -516,7 +553,7 @@ def test_inventory_exposes_nested_pending_file(home, checkout):
     state["files"].append(".data/app/db")
     with patch("subprocess.check_output", return_value=json.dumps(state)):
         stark.dispatch(["keep", ".data/app/db"])
-    entries = storage.inventory(home.parent, *map(Path, keep.pending_paths()))
+    entries = keep.inventory(home.parent).entries
     assert [entry.relative for entry in entries if entry.outcome == "clears"] == [
         Path(".data/app/db")
     ]

@@ -2,6 +2,7 @@ import asyncio
 import os
 from pathlib import Path
 from threading import Event
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
@@ -14,6 +15,9 @@ def browser(monkeypatch, tmp_path):
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.delenv("XDG_STATE_HOME", raising=False)
     monkeypatch.setattr(stark, "checked_checkout", Path.cwd)
+    state = SimpleNamespace(home=tmp_path, state_home=tmp_path / ".local/state", durable={})
+    monkeypatch.setattr(storage, "read_policy", lambda _: SimpleNamespace(state=state))
+    monkeypatch.setattr(tui.keep, "check_location", lambda _: None)
     entries = [
         storage.Entry("disposable", Path(".config/one"), folder=True),
         storage.Entry("disposable", Path(".data/two")),

@@ -1,15 +1,32 @@
 """Join the running home policy with the kernel's mount table."""
 
+import fcntl
 import json
 import os
 import re
 import stat
+from collections.abc import Generator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import cached_property
 from pathlib import Path
 from typing import TypedDict
 
 PERSIST = Path("/persist")
+
+
+@contextmanager
+def locked(directory: Path, *, shared: bool = False) -> Generator[int]:
+    fd = os.open(directory, os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        try:
+            mode = fcntl.LOCK_SH if shared else fcntl.LOCK_EX
+            fcntl.flock(fd, mode | fcntl.LOCK_NB)
+        except BlockingIOError as error:
+            raise ValueError(f"Stark maintenance in progress: {directory}") from error
+        yield fd
+    finally:
+        os.close(fd)
 
 
 class SystemState(TypedDict):
@@ -72,6 +89,7 @@ def overlaps(a: Path, b: Path) -> bool:
 @dataclass(frozen=True)
 class HomeState:
     home: Path
+    state_home: Path
     durable: dict[Path, str]
     cache: Path
     roots: set[Path]
@@ -113,29 +131,37 @@ class Policy:
             and volume.fs == "btrfs"
             and volume.root == Path("/") / self.volumes[base]
             and backing(target, self.table) == Mount("btrfs", volume.root / relative, volume.device)
+            # A later mount over a parent can hide a bind still listed in mountinfo.
+            and target.samefile(Path(base) / relative)
         )
 
     @cached_property
     def mount_parents(self) -> set[Path]:
         return {parent for mount in self.table for parent in mount.parents}
 
-    def restriction(self, path: Path, *, fs: str | None = None) -> str:
+    def temporary(self, path: Path) -> bool:
+        target = self.state.home / path
+        return (
+            target not in self.mount_parents
+            and not any(self.state.home / p in self.table for p in (path, *path.parents))
+            and backing(target, self.table).fs == "tmpfs"
+        )
+
+    def restriction(self, path: Path) -> str:
+        if reason := self.declaration_conflict(path):
+            return reason
+        return "" if self.temporary(path) else "Not an ordinary temporary path."
+
+    def declaration_conflict(self, path: Path) -> str:
         if not any(root in path.parents for root in self.state.roots):
             return "Outside app data. Move personal files to ~/Documents."
         if any(not re.fullmatch(r"[a-zA-Z0-9_.+-]+", part) or part == ".." for part in path.parts):
             return "Unsupported path in the Nix storage policy."
         if path in self.state.shared:
-            return (
-                "Noctalia writes colors to the same file as your settings. "
-                "Keep cannot save them separately. Save your settings manually before rebooting."
-            )
+            return "Shared with generated settings. Back up personal settings manually."
         if self.state.manages(path, include_durable=True):
             return "Overlaps a managed path."
         target = self.state.home / path
-        if fs is None:
-            fs = backing(target, self.table).fs
-        if fs != "tmpfs" or target in self.table or target in self.mount_parents:
-            return "Not an ordinary temporary path."
         saved = PERSIST / target.relative_to("/")
         try:
             saved.lstat()
@@ -153,8 +179,10 @@ class Policy:
         if self.state.manages(path):
             return "Overlaps a managed path on this system."
         target = self.state.home / path
-        if declared != ("directory" if folder else "file") or not self.on_volume(
-            target, "/persist"
+        if (
+            declared != ("directory" if folder else "file")
+            or target not in self.table
+            or not self.on_volume(target, "/persist")
         ):
             return "Path is not mounted from /persist as declared. Run stark boot and reboot first."
         if target in self.mount_parents:
@@ -163,9 +191,11 @@ class Policy:
 
     def classify(self, path: Path, label: str, *, folder: bool, pending: bool) -> Entry:
         target = self.state.home / path
-        if label == "disposable" and backing(target, self.table).fs == "tmpfs":
-            return Entry(label, path, blocked=self.restriction(path, fs="tmpfs"), folder=folder)
-        if label == "cache" and self.on_volume(target, "/var/cache"):
+        if target in self.mount_parents:
+            return Entry("unverified", path, "Unexpected nested mount")
+        if label == "disposable" and self.temporary(path):
+            return Entry(label, path, blocked=self.declaration_conflict(path), folder=folder)
+        if label == "cache" and folder and self.on_volume(target, "/var/cache"):
             return Entry(label, path, "/var/cache · outside snapshots", folder=folder)
         if label == "durable":
             if pending:
@@ -174,12 +204,10 @@ class Policy:
             elif not self.on_volume(target, "/persist"):
                 return Entry("unverified", path, "Expected durable; check the live mount")
             return Entry(label, path, f"/persist{target}", folder=folder)
-        if label in ("generated", "link"):
-            return Entry(
-                label,
-                path,
-                "Generated by Stark" if label == "generated" else "Unverified link",
-            )
+        if label == "generated":
+            return Entry(label, path, "Generated by Stark")
+        if label == "link":
+            return Entry(label, path, "Unverified link")
         return Entry("unverified", path, f"Expected {label}; check the live mount")
 
 
@@ -209,6 +237,7 @@ def home_state(text: str) -> HomeState:
     templates = set(map(Path, state["templates"]))
     return HomeState(
         home=Path(state["home"]),
+        state_home=Path(state.get("stateHome", Path(state["home"]) / ".local/state")),
         durable=paths,
         cache=Path(state["cache"]),
         roots=set(map(Path, state["roots"])),
@@ -225,8 +254,7 @@ def read_policy(directory: Path) -> Policy:
     return Policy(state, system_state(directory)["mounts"], mounts())
 
 
-def inventory(directory: Path, *pending: Path) -> list[Entry]:
-    policy = read_policy(directory)
+def inventory(policy: Policy, *pending: Path) -> list[Entry]:
     state = policy.state
     home, roots = state.home, state.roots
     durable = state.durable
@@ -249,6 +277,16 @@ def inventory(directory: Path, *pending: Path) -> list[Entry]:
                 try:
                     mode = os.stat(name, dir_fd=fd, follow_symlinks=False).st_mode
                     kind = labels.get(relative, label)
+                    if relative in durable:
+                        expected = (
+                            stat.S_ISDIR if durable[relative] == "directory" else stat.S_ISREG
+                        )
+                        if not expected(mode) or relative not in mounted:
+                            results.append(Entry("unverified", relative, "Wrong mount or type"))
+                            continue
+                    if relative in mounted and relative not in durable and relative != state.cache:
+                        results.append(Entry("unverified", relative, "Unexpected mount"))
+                        continue
                     if stat.S_ISLNK(mode):
                         generated = relative in state.generated and os.readlink(
                             name, dir_fd=fd

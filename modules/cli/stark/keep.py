@@ -57,10 +57,23 @@ def check_edit() -> None:
         )
 
 
+@contextmanager
+def transaction(*, shared: bool = False) -> Generator[int]:
+    with storage.locked(pending().parents[1], shared=shared) as fd:
+        check_edit()
+        yield fd
+
+
 def inventory(directory: Path) -> Inventory:
-    check_edit()
-    saved = set(pending_paths()) if pending().is_dir() else set()
-    entries = storage.inventory(directory, *map(Path, saved))
+    policy = storage.read_policy(directory)
+    saved: set[str] = set()
+    state = policy.state.state_home / "stark"
+    if state.relative_to(policy.state.home) in policy.state.durable or state.is_dir():
+        check_location(policy)
+        with transaction(shared=True):
+            if pending().is_dir():
+                saved = set(pending_paths())
+    entries = storage.inventory(policy, *map(Path, saved))
     if not saved:
         return Inventory(entries, saved, "")
     found = {str(e.relative): e for e in entries if str(e.relative) in saved}
@@ -88,7 +101,8 @@ def check_location(policy: storage.Policy) -> None:
     backup = pending()
     stark_dir = backup.parents[1]
     if (
-        not stark_dir.is_dir()
+        stark_dir != policy.state.state_home / "stark"
+        or not stark_dir.is_dir()
         or stark_dir.resolve() != stark_dir
         or not policy.on_volume(stark_dir, "/persist")
         or backup.parent.is_symlink()
@@ -604,10 +618,7 @@ def run(
 ) -> None:
     policy = storage.read_policy(directory)
     check_location(policy)
-    fd = os.open(pending().parents[1], os.O_DIRECTORY | os.O_NOFOLLOW)
-    try:
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        check_edit()
+    with transaction():
         if archive:
             if not pending().is_dir():
                 raise ValueError("No pending backup.")
@@ -619,5 +630,3 @@ def run(
             prepare(policy, paths, dry_run, directory, review, baseline, checkout or Path.cwd())
         else:
             resume(policy, dry_run, directory, review)
-    finally:
-        os.close(fd)
