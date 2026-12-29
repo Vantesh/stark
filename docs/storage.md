@@ -25,8 +25,8 @@ will be lost. `stark keep` accepts unmanaged paths under `~/.config`,
 `~/.local/share` and `~/.local/state`.
 
 - Use only ASCII letters, digits, `.`, `_`, `+` and `-` in each path component.
-- `stark keep` rejects existing destinations under `/persist` and symlinks
-  anywhere along or inside the selected path.
+- `stark keep` rejects existing destinations under `/persist`, symlinks
+  anywhere along or inside the selected path, and hard-linked files.
 - Back up unsupported data before rebooting.
 
 ### Host file

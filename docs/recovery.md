@@ -70,18 +70,22 @@ Close the application. **Don’t restore to tmpfs.**
 
 **Interrupted Keep edit:** Wait for any running edit to finish. If
 `$XDG_STATE_HOME/stark/keep/editing` exists, **don’t reboot or rebuild yet**.
-Copy the entire `keep` directory and the host’s `persist.json` to safe
-persistent storage. Compare the manifests in `pending`, `previous-*` and
+Stark blocks builds and activation while the marker exists. Copy the entire
+`keep` directory, the host’s `persist.json` and any adjacent `.keep-*` files
+(displaced versions of the configuration) to safe persistent storage.
+Compare the manifests in `pending`, `tmp*/backup`, `previous-*` and
 `failed-*` with the declarations, file types and permissions in `persist.json`.
 Recover a matching pair: restore the previous backup as `pending` and its
 original declarations, or finish declaring the new backup. Preserve any
-displaced copy. A cleared selection has no `pending` directory. Remove
+displaced copy outside the checkout and move `.keep-persist.json` aside
+before retrying. A cleared selection has no `pending` directory. Remove
 `editing` only after verifying the pair and checking that live data is safe.
 
 **Restore:** Check `stark inspect home --filter pending`. Boot the matching
-configuration and run `stark keep --resume`. After an interrupted restore,
-compare contents and permissions with `$XDG_STATE_HOME/stark/keep/pending`.
-Resolve conflicts and retry. Matching files are skipped.
+configuration and run `stark keep --resume --dry-run` to check for conflicts.
+After an interruption, leave `.writable-*` files in the pending backup in
+place. Run `stark keep --resume` to finish the copy and restore read-only
+permissions. Keep skips matching files and refuses unrelated changes.
 
 `stark keep --archive` saves the backup without restoring or changing the
 configuration. Archived, failed and restored copies sit beside `pending`.

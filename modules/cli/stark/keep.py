@@ -11,7 +11,7 @@ import signal
 import stat
 import subprocess
 import tempfile
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Generator, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -144,30 +144,40 @@ def check_closed(*targets: Path) -> None:
                 raise ValueError(f"Close the app using {target} (PID {process.name}) first.")
 
 
-def fingerprint(root: Path) -> tuple[str, int]:
-    """Include permissions, empty directories, names and file contents; never traverse links."""
+def walk(path: Path) -> Iterator[tuple[Path, os.stat_result, bytes]]:
+    info = path.lstat()
+    if info.st_mode & 0o7000:
+        raise ValueError(f"Unsupported special permissions: {path}")
+    if stat.S_ISDIR(info.st_mode):
+        yield path, info, b"d"
+        for child in sorted(path.iterdir()):
+            yield from walk(child)
+    elif stat.S_ISREG(info.st_mode):
+        with path.open("rb") as stream:
+            info = os.fstat(stream.fileno())
+            if info.st_nlink != 1:
+                raise ValueError(f"Unsupported hard link: {path}")
+            content = hashlib.file_digest(stream, "sha256").digest()
+        yield path, info, b"f" + content
+    else:
+        raise ValueError(f"Unsupported link or special file: {path}")
+
+
+def fingerprint(
+    root: Path, *, index: dict[Path, tuple[int, bytes]] | None = None
+) -> tuple[str, int]:
+    """During restore, reuse the verified backup hashes to check a partial destination."""
     digest = hashlib.sha256()
     size = 0
-
-    def visit(path: Path) -> None:
-        nonlocal size
-        mode = path.lstat().st_mode
-        digest.update(os.fsencode(path.relative_to(root)) + b"\0")
-        if mode & 0o7000:
-            raise ValueError(f"Unsupported special permissions: {path}")
-        digest.update(stat.S_IMODE(mode).to_bytes(2))
-        if stat.S_ISDIR(mode):
-            digest.update(b"d")
-            for child in sorted(path.iterdir()):
-                visit(child)
-        elif stat.S_ISREG(mode):
-            with path.open("rb") as stream:
-                size += os.fstat(stream.fileno()).st_size
-                digest.update(b"f" + hashlib.file_digest(stream, "sha256").digest())
-        else:
-            raise ValueError(f"Unsupported link or special file: {path}")
-
-    visit(root)
+    for path, info, content in walk(root):
+        relative = path.relative_to(root)
+        digest.update(os.fsencode(relative) + b"\0")
+        digest.update(stat.S_IMODE(info.st_mode).to_bytes(2))
+        digest.update(content)
+        if stat.S_ISREG(info.st_mode):
+            size += info.st_size
+        if index is not None:
+            index[relative] = info.st_mode, content
     return digest.hexdigest(), size
 
 
@@ -185,19 +195,37 @@ def confirm(question: str) -> None:
         raise ValueError("Cancelled.")
 
 
-def write_config(file: Path, text: str) -> None:
-    with tempfile.NamedTemporaryFile(dir=file.parent, delete=False, mode="w") as temp:
-        temp.write(text)
-    os.replace(temp.name, file)
+def matches(file: Path, text: str) -> bool:
+    return file.is_file(follow_symlinks=False) and file.read_text() == text
+
+
+def exchange(file: Path, other: Path) -> None:
+    # Inspect the exact inode displaced, even when an editor saves during the swap.
+    subprocess.run(["mv", "-T", "--exchange", "--no-copy", "--", file, other], check=True)
+
+
+def discard(file: Path, expected: str) -> None:
+    # A writer may still have the displaced inode open, even if its contents match.
+    with file.open("rb") as stream:
+        fcntl.fcntl(stream, fcntl.F_SETSIG, signal.SIGURG)
+        fcntl.fcntl(stream, fcntl.F_SETLEASE, fcntl.F_RDLCK)
+        if not matches(file, expected):
+            raise ValueError(f"Configuration changed. Recover edits from {file}.")
+        file.unlink()
 
 
 def apply_config(
     file: Path, before: str, after: str, paths: list[Path], dropped: set[str], *, quiet: bool
 ) -> None:
-    if file.is_symlink() or file.read_text() != before:
+    if not matches(file, before):
         raise ValueError(f"{file} changed. Review again.")
-    write_config(file, after)
+    original = file.with_name(".keep-persist.json")
+    with os.fdopen(os.open(original, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "w") as temp:
+        temp.write(after)
+    exchange(file, original)
     try:
+        if not matches(original, before):
+            raise ValueError(f"{file} changed. Review again.")
         attr = f'.#nixosConfigurations.{file.parent.name}.config.environment.etc."stark/home-state.json".text'
         output = subprocess.check_output(
             ["nix", "eval", "--no-write-lock-file", "--raw", attr],
@@ -206,7 +234,7 @@ def apply_config(
             stderr=subprocess.PIPE if quiet else None,
         )
         proposed = storage.home_state(output)
-        if proposed.home != Path.home():
+        if proposed.home != Path.home() or proposed.state_home / "stark" != pending().parents[1]:
             raise ValueError("No matching home in this checkout.")
         backup = pending()
         if proposed.durable.get(backup.parents[1].relative_to(proposed.home)) != "directory":
@@ -219,41 +247,55 @@ def apply_config(
             kind = "directory" if (backup / path).is_dir() else "file"
             if proposed.durable.get(path) != kind:
                 raise ValueError("This checkout does not apply the requested declarations.")
-        if file.is_symlink() or file.read_text() != after:
+        subprocess.run(["sync", "-f", file], check=True)
+        if not matches(file, after):
             raise ValueError(f"{file} changed during evaluation. Check the Keep backup.")
+        discard(original, before)
     except BaseException:
-        if not file.is_symlink() and file.read_text() == after:
-            write_config(file, before)
+        if original.exists(follow_symlinks=False) and matches(file, after):
+            exchange(file, original)
+            try:
+                discard(original, after)
+            except OSError as error:
+                raise ValueError(f"Check for outstanding edits in {original}.") from error
         raise
+    if not matches(file, after):
+        raise ValueError(f"{file} changed during publication. Check the Keep backup.")
 
 
 def stage(
     policy: storage.Policy, hashes: dict[str, str], saved: dict[str, str], backup: Path
 ) -> None:
-    current = pending()
     if not hashes:
         return
+    home = policy.state.home
+    added = hashes.keys() - saved.keys()
+    backup.mkdir(mode=0o700)
+    check_closed(*(home / name for name in added))
+    copy = ["cp", "-a", "--reflink=auto", "--"]
     with ThreadPoolExecutor(max_workers=1) as worker:
-        backup.mkdir(mode=0o700)
-        # Scan /proc once after confirmation, then copy live paths before archived ones.
-        check_closed(*(policy.state.home / name for name in hashes if name not in saved))
-        for name in sorted(hashes, key=saved.__contains__):
-            expected = hashes[name]
-            new = name not in saved
-            src = (policy.state.home if new else current) / name
-            dst = backup / name
+        for name in sorted(added):
+            src, dst = home / name, backup / name
             dst.parent.mkdir(parents=True, exist_ok=True)
-            # Reflinks share storage but keep the archive independent of future writes.
-            subprocess.run(
-                ["cp", "-a", "--reflink=auto", "--", src, dst], check=True, stderr=subprocess.PIPE
-            )
+            subprocess.run([*copy, src, dst], check=True, stderr=subprocess.PIPE)
             copied = worker.submit(fingerprint, dst)
-            if new and fingerprint(src)[0] != expected:
+            if fingerprint(src)[0] != hashes[name]:
                 raise ValueError(f"{name} changed during backup. Close the app and retry.")
-            if copied.result()[0] != expected:
+            if copied.result()[0] != hashes[name]:
                 raise ValueError(f"Backup verification failed: {name}")
-        manifest = {"home": str(policy.state.home), "uid": os.getuid(), "paths": hashes}
-        (backup / "manifest.json").write_text(json.dumps(manifest))
+    # Only pending has trusted, private parent directories. Keep previous archives independent.
+    if retained := sorted(hashes.keys() & saved.keys()):
+        subprocess.run(
+            ["cp", "-a", "--reflink=auto", "--parents", "--", *retained, backup],
+            cwd=pending(),
+            check=True,
+            stderr=subprocess.PIPE,
+        )
+        for name in retained:
+            if fingerprint(backup / name)[0] != hashes[name]:
+                raise ValueError(f"Backup verification failed: {name}")
+    manifest = {"home": str(home), "uid": os.getuid(), "paths": hashes}
+    (backup / "manifest.json").write_text(json.dumps(manifest))
 
 
 def unique_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
@@ -404,6 +446,11 @@ def publish_backup(
         marker = current.with_name("editing")
         # The checkout and pending directory cannot be renamed atomically together.
         marker.touch(mode=0o600, exist_ok=False)
+        try:
+            subprocess.run(["sync", "-f", current.parent], check=True)
+        except BaseException:
+            marker.unlink()
+            raise
         previous = None
         try:
             if saved:
@@ -421,11 +468,13 @@ def publish_backup(
             if previous:
                 previous.rename(current)
             if (
-                file.is_file(follow_symlinks=False)
-                and file.read_text() == before
+                matches(file, before)
+                and not file.with_name(".keep-persist.json").exists(follow_symlinks=False)
                 and current.is_dir() == bool(saved)
             ):
-                marker.unlink()
+                subprocess.run(["sync", "-f", file, current.parent], check=True)
+                if matches(file, before):
+                    marker.unlink()
             message = "Configuration not verified."
             if failed:
                 message += f" Backup retained at {failed}."
@@ -433,7 +482,6 @@ def publish_backup(
                 raise ValueError(f"{message} {failure(error)}") from error
             print(message)
             raise
-        subprocess.run(["sync", "-f", file], check=True)
         marker.unlink()
 
 
@@ -447,7 +495,7 @@ def failure(error: Exception) -> str:
     return str(error)
 
 
-def restore_target(policy: storage.Policy, raw: str, digest: str) -> tuple[Path, Path]:
+def restore_target(policy: storage.Policy, raw: str, digest: str) -> tuple[Path, Path, bool]:
     state = policy.state
     rel = Path(raw)
     current = pending()
@@ -457,52 +505,73 @@ def restore_target(policy: storage.Policy, raw: str, digest: str) -> tuple[Path,
     if reason := policy.restore_restriction(rel, folder=backup.is_dir()):
         raise ValueError(f"{rel}: {reason}")
     target = state.home / relative_path(raw, state.home)
-    if target.is_dir() != backup.is_dir() or fingerprint(backup)[0] != digest:
+    expected: dict[Path, tuple[int, bytes]] = {}
+    if target.is_dir() != backup.is_dir() or fingerprint(backup, index=expected)[0] != digest:
         raise ValueError(f"Backup or destination changed: {rel}")
-    return backup, target
+    complete = True
+    for path, info, content in walk(target):
+        entry = expected.pop(path.relative_to(target), None)
+        if entry is None:
+            raise ValueError(f"Refusing to overwrite unexpected path: {path}. Backup: {backup}")
+        mode, original = entry
+        if info.st_mode != mode:
+            check_mode(mode, path, info)
+            complete = False
+        if content != original:
+            if path != target or info.st_size:
+                raise ValueError(f"Refusing to overwrite existing data: {path}. Backup: {backup}")
+            complete = False
+    return backup, target, complete and not expected
 
 
-def check_existing(src: Path, dest: Path, *, root: bool = False) -> None:
-    if src.exists() and src.lstat().st_mode == dest.lstat().st_mode:
-        if src.is_dir():
-            for child in dest.iterdir():
-                check_existing(src / child.name, child)
-            return
-        if (root and dest.stat().st_size == 0) or fingerprint(src) == fingerprint(dest):
-            return
-    raise ValueError(f"Refusing to overwrite existing data or permissions: {dest}. Backup: {src}")
+def check_mode(mode: int, dest: Path, info: os.stat_result) -> None:
+    if stat.S_ISREG(info.st_mode) and info.st_nlink != 1:
+        raise ValueError(f"Unsupported hard link: {dest}")
+    if info.st_mode == mode:
+        return
+    # Accept only the temporary mode recorded for an interrupted restore.
+    if info.st_mode == mode | stat.S_IWUSR and (pending() / f".writable-{info.st_ino}").is_file():
+        return
+    raise ValueError(f"Refusing to overwrite permissions: {dest}. Backup: {pending()}")
 
 
 @contextmanager
-def writable(target: Path) -> Generator[None]:
+def writable(src: Path, target: Path) -> Generator[None]:
     # Restore permissions on the same inode even if the path is renamed during a copy.
     fd = os.open(target, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     try:
-        mode = stat.S_IMODE(os.fstat(fd).st_mode)
+        info = os.fstat(fd)
+        original = src.stat().st_mode
+        check_mode(original, target, info)
+        mode = stat.S_IMODE(original)
         if mode & stat.S_IWUSR:
             yield
             return
+        marker = pending() / f".writable-{info.st_ino}"
+        marker.touch(mode=0o600)
         os.fchmod(fd, mode | stat.S_IWUSR)
         try:
             yield
         finally:
             os.fchmod(fd, mode)
+            marker.unlink()
     finally:
         os.close(fd)
 
 
 def restore_missing(src: Path, dest: Path) -> None:
     if dest.is_dir():
-        with writable(dest):
+        with writable(src, dest):
             restore_children(src, dest)
         return
-    with writable(dest):
+    with writable(src, dest):
         output = dest.open("r+b")
     with output, src.open("rb") as source:
         # Keep the bind inode. Block competing opens from the empty check through the clone.
         fcntl.fcntl(output, fcntl.F_SETSIG, signal.SIGURG)  # Ignored by default, unlike SIGIO.
         fcntl.fcntl(output, fcntl.F_SETLEASE, fcntl.F_WRLCK)
-        if os.fstat(output.fileno()).st_size:
+        info = os.fstat(output.fileno())
+        if info.st_nlink != 1 or info.st_size:
             raise ValueError(f"Refusing to overwrite {dest}")
         fcntl.ioctl(output, fcntl.FICLONE, source.fileno())
 
@@ -534,7 +603,9 @@ def restore_children(src: Path, dest: Path) -> None:
             raise ValueError(f"Unexpected link: {target}")
         if child.is_dir():
             if not target.exists():
-                target.mkdir(mode=0o700)
+                # Create with the final mode without changing the browser's process-wide umask.
+                mode = stat.S_IMODE(child.stat().st_mode)
+                subprocess.run(["mkdir", "--", target], check=True, umask=0o777 ^ mode)
                 shutil.copystat(child, target)
             restore_missing(child, target)
         elif not target.exists():
@@ -579,12 +650,13 @@ def resume(
     review: Review | None,
 ) -> None:
     paths = pending_paths()
-    targets = [restore_target(policy, raw, digest) for raw, digest in paths.items()]
-    check_closed(*(target for _, target in targets))
-    for backup, target in targets:
-        check_existing(backup, target, root=True)
+    targets = []
+    for raw, digest in paths.items():
+        backup, target, _ = restore_target(policy, raw, digest)
+        targets.append(target)
         if not review:
             print(f"{backup} → {target}")
+    check_closed(*targets)
     if dry_run:
         return
     if review:
@@ -593,15 +665,31 @@ def resume(
         confirm("Restore to these verified mounts?")
     policy = storage.read_policy(directory)
     check_location(policy)
+    check_closed(*targets)
+    verify = len(paths) > 1
     for raw, digest in paths.items():
-        backup, target = restore_target(policy, raw, digest)
-        check_closed(target)
-        check_existing(backup, target, root=True)
-        if fingerprint(target)[0] == digest:
+        backup, target, complete = restore_target(policy, raw, digest)
+        if complete:
             continue
+        # Recheck immediately before writing, even after a long verification.
+        policy = storage.read_policy(directory)
+        check_location(policy)
+        if reason := policy.restore_restriction(Path(raw), folder=backup.is_dir()):
+            raise ValueError(f"{raw}: {reason}")
+        check_closed(target)
         restore_missing(backup, target)
-        if fingerprint(target)[0] != digest:
-            raise ValueError(f"Restore verification failed: {target}")
+        verify = True
+    # Another app may have changed an earlier target while later ones were restored.
+    if verify:
+        for raw, digest in paths.items():
+            target = policy.state.home / raw
+            if fingerprint(target)[0] != digest:
+                raise ValueError(f"Restore verification failed: {target}")
+    policy = storage.read_policy(directory)
+    check_location(policy)
+    for raw in paths:
+        if reason := policy.restore_restriction(Path(raw), folder=(pending() / raw).is_dir()):
+            raise ValueError(f"{raw}: {reason}")
     archive = archive_backup("restored")
     if not review:
         print(f"Persistent data verified. Backup retained at {archive}")
@@ -622,6 +710,10 @@ def run(
         if archive:
             if not pending().is_dir():
                 raise ValueError("No pending backup.")
+            if any(pending().glob(".writable-*")):
+                raise ValueError(
+                    "Interrupted permission change. Run stark keep --resume before archiving."
+                )
             print(f"Archive {pending()} without restoring or changing configuration.")
             if not dry_run:
                 confirm("Have you recovered the data you need?")

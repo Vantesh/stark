@@ -1,6 +1,7 @@
 import errno
 import json
 import os
+import signal
 import subprocess
 from contextlib import ExitStack
 from pathlib import Path
@@ -414,6 +415,59 @@ def test_rejects_redirected_state(home, checkout, monkeypatch):
             stark.dispatch(args)
 
 
+def test_keep_rejects_late_save(home, checkout):
+    state = proposed(home)
+    state["directories"].append(".data/app")
+    discard = keep.discard
+
+    def save(original, before):
+        discard(original, before)
+        checkout.write_text("editor save")
+
+    with (
+        patch("subprocess.check_output", return_value=json.dumps(state)),
+        patch.object(keep, "discard", save),
+        pytest.raises(ValueError, match="changed"),
+    ):
+        stark.dispatch(["keep", ".data/app"])
+    assert checkout.read_text() == "editor save"
+    with pytest.raises(ValueError, match="Interrupted"):
+        stark.dispatch(["boot"])
+
+
+def test_keep_preserves_open_editor(home, checkout):
+    state = proposed(home)
+    state["directories"].append(".data/app")
+    with (
+        checkout.open("a") as editor,
+        patch("subprocess.check_output", return_value=json.dumps(state)),
+    ):
+        with pytest.raises(BlockingIOError):
+            stark.dispatch(["keep", ".data/app"])
+        editor.write("late edit")
+    assert checkout.read_text().endswith("late edit")
+    assert not keep.pending().exists()
+
+
+def test_keep_preserves_late_save_during_rollback(checkout):
+    with ExitStack() as stack:
+        editors = []
+
+        def reject(*args, **kwargs):
+            editors.append(stack.enter_context(checkout.open("a")))
+            raise ValueError("rejected")
+
+        with (
+            patch("subprocess.check_output", reject),
+            pytest.raises(ValueError, match="keep-persist"),
+        ):
+            stark.dispatch(["keep", ".data/app"])
+        editors[0].write("late edit")
+    assert checkout.with_name(".keep-persist.json").read_text().endswith("late edit")
+    with pytest.raises(ValueError, match="Interrupted"):
+        stark.dispatch(["boot"])
+
+
 @pytest.mark.parametrize("symlink", [False, True])
 def test_keep_preserves_concurrent_edit(home, checkout, symlink):
     original = checkout.read_text()
@@ -448,6 +502,7 @@ def test_keep_requires_backup_sync(checkout):
     with patch("subprocess.run", run), pytest.raises(OSError, match="sync failed"):
         stark.dispatch(["keep", ".data/app"])
     assert checkout.read_text() == before
+    assert not keep.pending().with_name("editing").exists()
 
 
 @pytest.mark.parametrize(
@@ -475,10 +530,14 @@ def test_keep_rolls_back_rejected_policy(home, checkout, change, error):
 def test_keep_refuses_conflicts_and_open_files(home, checkout):
     with pytest.raises(ValueError, match="overlapping"):
         stark.dispatch(["keep", ".data/app", ".data/app/db"])
-    alias = home / "alias"
-    alias.hardlink_to(home / ".data/app/db")
-    with alias.open(), pytest.raises(ValueError, match="Close the app"):
+    db = home / ".data/app/db"
+    with db.open(), pytest.raises(ValueError, match="Close the app"):
         stark.dispatch(["keep", ".data/app"])
+    for alias in (home / "alias", db.with_name("alias")):
+        alias.hardlink_to(db)
+        with pytest.raises(ValueError, match="hard link"):
+            stark.dispatch(["keep", ".data/app"])
+        alias.unlink()
     (home / ".data/app/link").symlink_to(home)
     with pytest.raises(ValueError, match="Unsupported link"):
         stark.dispatch(["keep", ".data/app"])
@@ -488,20 +547,19 @@ def test_keep_refuses_conflicts_and_open_files(home, checkout):
     assert not keep.pending().exists()
 
 
-def keep_and_mount(home, target):
-    path = str(target.relative_to(home))
+def keep_and_mount(home, *targets):
     state = proposed(home)
-    if target.is_dir():
-        state["directories"].append(path)
-    else:
-        state["files"].append(path)
+    paths = [str(target.relative_to(home)) for target in targets]
+    for target, path in zip(targets, paths, strict=True):
+        state["directories" if target.is_dir() else "files"].append(path)
     result = json.dumps(state)
     with patch("subprocess.check_output", return_value=result):
-        stark.dispatch(["keep", path])
+        stark.dispatch(["keep", *paths])
     (home.parent / "home-state.json").write_text(result)
-    storage.mounts()[target] = storage.Mount(
-        "btrfs", Path("/@saved") / target.relative_to("/"), "0:2"
-    )
+    for target in targets:
+        storage.mounts()[target] = storage.Mount(
+            "btrfs", Path("/@saved") / target.relative_to("/"), "0:2"
+        )
 
 
 def test_keep_resume_checks_mount_and_conflicts(home, checkout, monkeypatch):
@@ -585,6 +643,66 @@ def test_inventory_exposes_nested_pending_file(home, checkout):
     ]
 
 
+@pytest.mark.parametrize("stage", ["chmod", "mkdir"])
+def test_resume_after_killed_restore(home, checkout, stage):
+    target = home / ".data/app"
+    folder = target / "nested"
+    folder.mkdir()
+    (folder / "secret").write_text("private")
+    folder.chmod(0o500)
+    target.chmod(0o500)
+    keep_and_mount(home, target)
+    target.chmod(0o700)
+    folder.chmod(0o700)
+    (folder / "secret").unlink()
+    folder.rmdir()
+    target.chmod(0o500)
+
+    def kill(*_):
+        os.kill(os.getpid(), signal.SIGKILL)
+
+    pid = os.fork()
+    if not pid:
+        try:
+            with patch(
+                "shutil.copystat"
+                if stage == "mkdir"
+                else "modules.cli.stark.keep.restore_children",
+                kill,
+            ):
+                stark.dispatch(["keep", "--resume"])
+        finally:
+            os._exit(1)
+    assert os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]) == -signal.SIGKILL
+    assert target.stat().st_mode & 0o777 == 0o700
+    with pytest.raises(ValueError, match="permission change"):
+        stark.dispatch(["keep", "--archive"])
+    stark.dispatch(["keep", "--resume"])
+    assert (folder / "secret").read_text() == "private"
+    assert target.stat().st_mode & 0o777 == folder.stat().st_mode & 0o777 == 0o500
+
+
+def test_link_added_at_clone_is_not_written(home, checkout):
+    target = home / ".data/app/db"
+    keep_and_mount(home, target)
+    target.write_bytes(b"")
+    lock = keep.fcntl.fcntl
+
+    def link(fd, cmd, arg):
+        if cmd == keep.fcntl.F_SETLEASE:
+            (home / "alias").hardlink_to(target)
+        return lock(fd, cmd, arg)
+
+    with (
+        patch("fcntl.fcntl", link),
+        patch("fcntl.ioctl") as clone,
+        pytest.raises(ValueError, match="overwrite"),
+    ):
+        stark.dispatch(["keep", "--resume"])
+    clone.assert_not_called()
+    assert not (home / "alias").read_bytes()
+
+
 def test_keep_partial_restore(home, checkout):
     target = home / ".data/app"
     missing = target / "nested/missing"
@@ -640,6 +758,38 @@ def test_keep_partial_restore(home, checkout):
     assert target.stat().st_mode & 0o777 == 0o500
     assert missing.parent.stat().st_mode & 0o777 == 0o500
     assert (target / "db").stat().st_ino == inode
+
+
+@pytest.mark.parametrize(
+    "change,error",
+    [("unmount", "not mounted"), ("edit", "verification failed"), ("open", "Close the app")],
+)
+def test_restore_rechecks_all_targets(home, checkout, monkeypatch, change, error):
+    first = home / ".data/settings"
+    first.write_text("before")
+    target = home / ".data/app"
+    keep_and_mount(home, first, target)
+    (target / "db").unlink()
+    restore = keep.restore_missing
+
+    def interrupt(src, dest):
+        restore(src, dest)
+        if change == "unmount":
+            storage.mounts().pop(target)
+        else:
+            first.write_text("late save")
+
+    monkeypatch.setattr(keep, "restore_missing", interrupt)
+
+    def review(_):
+        if change == "open":
+            stack.enter_context(first.open())
+
+    with ExitStack() as stack, pytest.raises(ValueError, match=error):
+        keep.run([], False, stark.POLICY, False, review=review)
+    if change == "open":
+        assert not (target / "db").exists()
+    assert keep.pending().is_dir()
 
 
 def test_archive_retains_backup(home, monkeypatch):
