@@ -34,7 +34,10 @@ let
   );
 in
 {
-  lib.stark = { inherit noctaliaOutputs noctaliaShared; };
+  lib.stark = {
+    templateFiles = noctaliaOutputs;
+    sharedFiles = noctaliaShared;
+  };
 
   home.extraBuilderCommands = ''
     for target in ${lib.escapeShellArgs relativeTargets}; do

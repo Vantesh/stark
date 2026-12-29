@@ -32,6 +32,7 @@ let
     );
 in
 lib.mkIf (builtins.pathExists manifest) {
+  lib.stark.keepPaths = builtins.attrNames (paths.directories // paths.files);
   preservation.preserveAt."/persist".users.${identity.login} =
     assert
       builtins.attrNames paths == [

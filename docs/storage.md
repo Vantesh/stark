@@ -93,7 +93,8 @@ it on every host that imports the app:
 ```
 
 Use `directories` if the app replaces files by renaming them.
-Use `files` for in-place updates. Both need `modules/system/storage` and non-overlapping
+Use `files` for in-place updates. Keep the default bind mounts. Stark rejects
+symlink-backed home state. Both need `modules/system/storage` and non-overlapping
 home-relative paths under `~/.config`, `~/.local/share` or `~/.local/state`.
 
 If moving the rule from `persist.json`, remove the old entry in the same

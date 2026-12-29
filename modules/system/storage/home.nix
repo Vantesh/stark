@@ -8,6 +8,7 @@ let
   user = identity.login;
   home = config.home-manager.users.${user};
   saved = config.preservation.preserveAt."/persist".users.${user};
+  # Preservation also generates intermediate parent directories.
   binds = lib.filter (item: item.how == "bindmount");
   directories = map (d: d.directory) (binds saved.directories);
   files = map (f: f.file) (binds saved.files);
@@ -18,6 +19,8 @@ let
     cacheHome
     ;
   paths = directories ++ files;
+  templates = map relative (home.lib.stark.templateFiles or [ ]);
+  shared = map relative (home.lib.stark.sharedFiles or [ ]);
   roots = [
     configHome
     dataHome
@@ -41,26 +44,14 @@ let
   ];
   # Some programs write to fixed paths under HOME instead of consulting XDG.
   bindings = map (key: baseNameOf home.xdg.userDirs.${key}) personal ++ [ ".ssh" ];
-  mountedDirs =
-    assert lib.length paths == lib.length (lib.unique paths) || throw "Duplicate home state path";
-    map (
-      path: if builtins.elem (relative path) bindings then relative path else checkedAppPath path
-    ) directories;
   generated = map (f: f.target) (lib.filter (f: f.enable) (lib.attrValues home.home.file));
-  mountedFiles = map (
-    path:
-    let
-      name = checkedAppPath path;
-    in
-    if
-      lib.any (
-        target: target == name || lib.hasPrefix "${target}/" name || lib.hasPrefix "${name}/" target
-      ) generated
-    then
-      throw "Preservation and Home Manager both own ${path}"
-    else
-      name
-  ) files;
+  mountedDirs =
+    assert
+      lib.all (item: item.how != "symlink") (saved.directories ++ saved.files)
+      || throw "Stark home persistence requires bind mounts.";
+    assert lib.length paths == lib.length (lib.unique paths) || throw "Duplicate home state path";
+    map (checkedPath true) directories;
+  mountedFiles = map (checkedPath false) files;
   safe = part: part != "." && part != ".." && builtins.match "[a-zA-Z0-9_.+-]+" part != null;
   relative =
     path:
@@ -71,15 +62,27 @@ let
       throw "Unsafe home state path: ${path}"
     else
       name;
-  checkedAppPath =
-    path:
+  checkedPath =
+    directory: path:
     let
+      name = relative path;
       below = parent: lib.hasPrefix "${parent}/" path;
+      kept = builtins.elem name (config.lib.stark.keepPaths or [ ]);
+      # App modules can embed defaults in writable directories. Keep restores whole trees.
+      conflicts =
+        target:
+        target == name
+        || lib.hasPrefix "${target}/" name
+        || ((!directory || kept) && lib.hasPrefix "${name}/" target);
     in
-    if !lib.any below roots || lib.any below paths then
+    if lib.any conflicts generated || (kept && lib.any conflicts (templates ++ shared)) then
+      throw "Preservation overlaps a managed path: ${path}"
+    else if
+      lib.any below paths || (!(directory && builtins.elem name bindings) && !lib.any below roots)
+    then
       throw "Invalid or overlapping home state path: ${path}"
     else
-      relative path;
+      name;
 in
 {
   assertions = [
@@ -159,22 +162,33 @@ in
     # Allow traversal to private homes and Trash, not to system state.
     chmod 0700 persist/etc persist/var
     chmod 0711 persist persist/home
-    # systemd creates missing bind sources. Reject symlinks before mounting them.
-    for path in ${lib.escapeShellArgs (lib.sort builtins.lessThan (mountedDirs ++ mountedFiles))}; do
-      while [[ $path == */* ]]; do
-        [[ ! -L $data/$path ]] || fail "Unsafe bind source: $data/$path"
-        path=''${path%/*}
+    # Missing sources are created at boot. Existing ancestors must be real directories.
+    check_bind() {
+      local kind=$1 path
+      shift
+      for path in "$@"; do
+        [[ ! -L $data/$path ]] && { [[ ! -e $data/$path ]] || test "$kind" "$data/$path"; } ||
+          fail "Unsafe bind source: $data/$path"
+        while [[ $path == */* ]]; do
+          path=''${path%/*}
+          [[ ! -L $data/$path && ( ! -e $data/$path || -d $data/$path ) ]] || fail "Unsafe $data/$path"
+        done
       done
-      [[ ! -L $data/$path && ( ! -e $data/$path || -d $data/$path ) ]] || fail "Unsafe $data/$path"
-    done
+    }
+    check_bind -d ${lib.escapeShellArgs mountedDirs}
+    check_bind -f ${lib.escapeShellArgs mountedFiles}
   '';
   environment.etc."stark/home-state.json".text = builtins.toJSON {
     home = loginHome;
     directories = mountedDirs;
     files = mountedFiles;
-    inherit cache generated;
+    inherit
+      cache
+      generated
+      templates
+      shared
+      stateHome
+      ;
     roots = map relative roots;
-    shared = map relative (home.lib.stark.noctaliaShared or [ ]);
-    templates = map relative (home.lib.stark.noctaliaOutputs or [ ]);
   };
 }
