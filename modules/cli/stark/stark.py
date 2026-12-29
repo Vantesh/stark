@@ -12,6 +12,7 @@ import sys
 import time
 import tomllib
 from collections.abc import Iterator
+from contextlib import nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -79,10 +80,24 @@ def list_pins() -> None:
         print(group, *sorted(pins), sep="\n")
 
 
+def checkout_lock(checkout: Path):
+    if (POLICY / "home-state.json").is_file():
+        keep.check_location(storage.read_policy(POLICY))
+        return keep.transaction()
+    # Standalone Stark can build a checkout before storage has been installed.
+    return storage.locked(checkout)
+
+
 def update_pins(names: list[str], exclude: list[str]) -> None:
     if any(name.startswith("-") for name in names + exclude):
         raise ValueError("Pin and group names cannot start with '-'.")
-    os.chdir(checked_checkout())
+    checkout = checked_checkout()
+    with checkout_lock(checkout) as lock:
+        os.chdir(checkout)
+        update_and_check(names, exclude, lock)
+
+
+def update_and_check(names: list[str], exclude: list[str], lock: int) -> None:
     pins_file(Path.cwd())
     if pins_changed():
         raise ValueError("Commit or stash changes in .tack/ before updating.")
@@ -92,6 +107,7 @@ def update_pins(names: list[str], exclude: list[str]) -> None:
     subprocess.run(
         ["nix", "shell", "-f", "./.tack", tack, "-c", "tack", "update", *flags, *names],
         check=True,
+        pass_fds=(lock,),
     )
     changes = subprocess.check_output(
         ["git", "status", "--short", "-uno", "--", ".", ":(exclude).tack"], text=True
@@ -103,7 +119,7 @@ def update_pins(names: list[str], exclude: list[str]) -> None:
         return
     subprocess.run(["git", "--no-pager", "diff", "HEAD", "--", ".tack/"], check=True)
     log("Checking the updated configuration...")
-    subprocess.run(["nix", "flake", "check", "-L"], check=True)
+    subprocess.run(["nix", "flake", "check", "-L"], check=True, pass_fds=(lock,))
     log("Checks passed. Review changes, then run stark boot or stark switch.")
 
 
@@ -117,7 +133,19 @@ def checkout_deployed() -> bool:
 
 
 def rebuild(mode: str) -> None:
-    subprocess.run(["nh", "os", mode, "--diff", "full", "."], cwd=checked_checkout(), check=True)
+    checkout = checked_checkout()
+    with (
+        checkout_lock(checkout) as lock,
+        storage.locked(PROFILE.parent) if mode != "build" else nullcontext() as profile,
+    ):
+        if profile is not None:
+            check_prune()
+        subprocess.run(
+            ["nh", "os", mode, "--diff", "full", "."],
+            cwd=checkout,
+            check=True,
+            pass_fds=(lock,) if profile is None else (lock, profile),
+        )
 
 
 def system_generations() -> tuple[dict[int, Path], int]:
@@ -276,16 +304,20 @@ def delete_generations(remove: dict[str, Path], keep: int, backup: Path) -> None
     shutil.rmtree(backup)
 
 
+def check_prune() -> Path:
+    backup = PROFILE.parent / ".stark-prune"
+    if backup.exists(follow_symlinks=False):
+        raise ValueError(
+            f"{backup} exists. Wait for any running prune to finish. "
+            "If interrupted, follow docs/recovery.md#recover-an-interrupted-prune."
+        )
+    return backup
+
+
 def prune(keep: int, dry_run: bool = False) -> None:
     if keep < MIN_GENERATIONS:
         raise ValueError(f"Keep at least {MIN_GENERATIONS} generations.")
-    backup = PROFILE.parent / ".stark-prune"
-    blocked = (
-        f"{backup} exists. Wait for any running prune to finish. "
-        "If interrupted, follow docs/recovery.md#recover-an-interrupted-prune."
-    )
-    if backup.exists(follow_symlinks=False):
-        raise ValueError(blocked)
+    check_prune()
     remove = prune_candidates(keep)
     if not remove:
         print("Nothing to prune.")
@@ -298,11 +330,10 @@ def prune(keep: int, dry_run: bool = False) -> None:
         os.execv(SUDO, [SUDO, sys.executable, "-I", CLI, "prune", str(keep)])
     if input(f"Delete system generations {numbers}? [y/N] ").lower() != "y":
         raise ValueError("Cancelled.")
-    try:
+    with storage.locked(PROFILE.parent):
+        backup = check_prune()
         backup.mkdir()
-    except FileExistsError:
-        raise ValueError(blocked) from None
-    delete_generations(remove, keep, backup)
+        delete_generations(remove, keep, backup)
 
 
 def display_path(path: str) -> str:

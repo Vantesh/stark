@@ -377,15 +377,41 @@ def test_interrupted_keep_blocks_edits_and_restore(home, checkout, pending_app):
     assert checkout.read_text() == before
     assert (keep.pending() / ".data/preferences").read_text() == "dark"
     assert next(keep.pending().parent.glob("previous-*/.data/app/db")).read_text() == "original"
-    for args in [["keep", ".data/preferences"], ["keep", "--resume"], ["inspect", "home"]]:
+    for args in [
+        ["keep", ".data/preferences"],
+        ["keep", "--resume"],
+        ["inspect", "home"],
+        ["boot"],
+    ]:
         with pytest.raises(ValueError, match=r"Interrupted.*recovery\.md"):
             stark.dispatch(args)
+
+
+def test_rebuild_and_keep_exclude_each_other(checkout):
+    def building(*args, **kwargs):
+        for command in (["keep", ".data/app"], ["update"], ["build"]):
+            with pytest.raises(ValueError, match="in progress"):
+                stark.dispatch(command)
+
+    with patch("subprocess.run", building):
+        stark.dispatch(["build"])
+    with pytest.raises(ValueError, match="in progress"):
+        keep.run([".data/app"], False, stark.POLICY, False, lambda _: stark.dispatch(["switch"]))
 
 
 def test_inventory_rejects_missing_stark_bind(home, checkout):
     (home / ".state/stark").rmdir()
     with pytest.raises(ValueError, match="persistent"):
         stark.dispatch(["inspect"])
+
+
+def test_rejects_redirected_state(home, checkout, monkeypatch):
+    keep.pending().parent.mkdir()
+    keep.pending().with_name("editing").touch()
+    monkeypatch.setenv("XDG_STATE_HOME", str(home / "Projects"))
+    for args in (["boot"], ["inspect"], ["keep", "--resume"]):
+        with pytest.raises(ValueError, match="persistent"):
+            stark.dispatch(args)
 
 
 @pytest.mark.parametrize("symlink", [False, True])

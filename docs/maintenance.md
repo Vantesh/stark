@@ -6,6 +6,9 @@
 ## Rebuild
 
 The installed `stark` uses the configured checkout from any directory.
+Keep, updates and rebuilds take turns. Activation and pruning also exclude
+each other. Wait for the running command to finish before retrying.
+Direct `nh` and Nix commands bypass these locks.
 For a standalone CLI, point `NH_OS_FLAKE` at a regular Git clone. Linked
 worktrees aren’t supported.
 

@@ -1,6 +1,8 @@
 import os
 import shutil
 import subprocess
+import sys
+from contextlib import ExitStack
 from pathlib import Path
 from unittest.mock import patch
 
@@ -70,6 +72,28 @@ def test_prune_preview_needs_no_sudo(profile, capsys):
     assert len(list(profile.parent.glob("system-*-link"))) == 10
 
 
+def test_activation_child_retains_locks_after_stark_exits(profile, tmp_path, monkeypatch):
+    monkeypatch.setattr(stark, "POLICY", tmp_path)
+    monkeypatch.setattr(stark, "checked_checkout", lambda: tmp_path)
+
+    def activate(*args, pass_fds=(), **kwargs):
+        children.enter_context(
+            subprocess.Popen(
+                [sys.executable, "-c", "import sys; sys.stdin.read()"],
+                pass_fds=pass_fds,
+                stdin=subprocess.PIPE,
+            )
+        )
+
+    with ExitStack() as children:
+        with patch("subprocess.run", activate):
+            stark.dispatch(["switch"])
+        for command in ("prune", "build"):
+            with pytest.raises(ValueError, match="in progress"):
+                stark.dispatch([command])
+    assert not (profile.parent / ".stark-prune").exists()
+
+
 def test_prune_preserves_keep_count_across_sudo(profile):
     with (
         patch("os.geteuid", return_value=1000),
@@ -102,6 +126,12 @@ def test_prune_reports_interruption_even_when_nothing_remains_to_prune(profile):
         ValueError, match=r"\.stark-prune.*follow docs/recovery\.md#recover-an-interrupted-prune"
     ):
         stark.prune(5)
+    with (
+        patch.object(stark, "checked_checkout", return_value=profile.parent.parent),
+        patch.object(stark, "POLICY", profile.parent),
+        pytest.raises(ValueError, match=r"\.stark-prune.*recovery"),
+    ):
+        stark.rebuild("boot")
     assert {link.name for link in backup.iterdir()} == {"system-2-link", "system-4-link"}
 
 

@@ -22,6 +22,8 @@ def checkout(tmp_path, monkeypatch):
     checkout = tmp_path / "checkout"
     subprocess.run(["git", "init", "-q", checkout], check=True)
     monkeypatch.setenv("NH_OS_FLAKE", str(checkout))
+    monkeypatch.setattr(stark, "POLICY", tmp_path)
+    monkeypatch.setattr(stark, "PROFILE", tmp_path / "system")
     monkeypatch.setenv("PATH", str(tmp_path), prepend=":")
     return checkout
 
