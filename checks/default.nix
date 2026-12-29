@@ -63,6 +63,18 @@ in
     assert installable { };
     assert
       !(installable {
+        disabledModules = [ ../modules/system/user.nix ];
+        users.users.alice = {
+          isNormalUser = true;
+          uid = 1000;
+          shell = pkgs.fish;
+        };
+        users.users.root.hashedPassword = "!";
+        programs.fish.enable = true;
+        security.pam.services.login.unixAuth = false;
+      });
+    assert
+      !(installable {
         disabledModules = [ ../modules/system/sudo.nix ];
         users.users.alice.extraGroups = [ "wheel" ];
         security.sudo-rs = {

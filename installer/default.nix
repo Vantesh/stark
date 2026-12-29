@@ -26,10 +26,12 @@ writeShellApplication {
       echo 'For a working tree, run nix run . -- --local .' >&2
       exit 1
     fi
-    if [[ ''${1-} == --generate* ]]; then
-      echo 'Generate hosts in a checkout: nix run . -- --local . --generate NAME' >&2
-      exit 1
-    fi
+    for arg in "$@"; do
+      if [[ $arg == --generate || $arg == --generate=* ]]; then
+        echo 'Generate hosts in a checkout: nix run . -- --local . --generate NAME' >&2
+        exit 1
+      fi
+    done
     work=$(mktemp -d)
     trap 'rm -rf -- "$work"' EXIT
     git -c advice.detachedHead=false clone --revision="$revision" https://github.com/Vantesh/stark.git "$work/stark"

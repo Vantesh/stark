@@ -31,7 +31,7 @@ pkgs.runCommand "installer-revision" { nativeBuildInputs = [ pkgs.gitMinimal ]; 
   diff -u expected actual
   test -z "$(ls -A work)"
 
-  if ${pinned} --generate=atlas 2>error; then exit 1; fi
+  if ${pinned} --plain --generate=atlas 2>error; then exit 1; fi
   grep -F 'Generate hosts in a checkout' error
   if ${launcher ""} --help 2>error; then exit 1; fi
   grep -F 'For a working tree' error

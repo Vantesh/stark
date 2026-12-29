@@ -92,7 +92,8 @@ nix run . -- --local . --host friday
 
 1. Choose **Storage** and select a whole drive.
 2. Choose **Review installation**. Check the login, hostname, drive ID,
-   model, serial, size and partitions.
+   model, serial, size and partitions. If the drive identity, partition layout
+   or filesystem signatures change before formatting, select the drive again.
 3. Set the login password (also used for `sudo`) and LUKS passphrase.
    You’ll need the passphrase at boot.
 4. **Type `ERASE` only if everything matches.** In `--plain` mode the

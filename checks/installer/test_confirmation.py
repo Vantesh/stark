@@ -6,7 +6,7 @@ import pytest
 
 from checks.installer.fixtures import disk_usage
 
-SIGNATURES = '{"signatures": []}'
+SIGNATURES = '{"signatures": [{"device":"mock1","type":"ext4","uuid":"original","offset":"0x438"}]}'
 PARTITIONS = '{"blockdevices": []}'
 CONFLICT = '{"blockdevices": [{"path": "/dev/b2", "partlabel": "atlas-luks", "pkname": "/dev/b"}]}'
 BTRFS = "csum\t\t\t0x12345678 [match]\nnum_devices\t\t2"
@@ -86,6 +86,8 @@ def confirm(installer, tmp_path, monkeypatch, probe_output):
     }
     plan = {
         "user": "alice",
+        "desktop": False,
+        "hibernate": True,
         "checkout": "Projects/stark",
         "homeName": "alice",
         "substituters": [],
@@ -101,7 +103,14 @@ def confirm(installer, tmp_path, monkeypatch, probe_output):
         "labels": {"luks": "atlas-luks"},
     }
     installer.block_devices = Mock(return_value=[identity.copy()])
-    probe_output.side_effect = [disk_usage(), SIGNATURES, PARTITIONS]
+    probe_output.side_effect = [disk_usage(), SIGNATURES]
+    identity = installer.check_target(disk)
+    probe_output.side_effect = [
+        disk_usage(),
+        SIGNATURES,
+        PARTITIONS,
+        "abc123",
+    ]
 
     def run(*args):
         assert str(script) not in args
@@ -125,11 +134,11 @@ def confirm(installer, tmp_path, monkeypatch, probe_output):
 
 def test_profile_mismatch_stops_before_checkout_and_seeding(installer, confirm, probe_output):
     installer.confirm_target = Mock(return_value=("$y$j9T$salt$hash", None))
-    installer.prepare_storage = Mock()
+    installer.format_storage = Mock()
     installer.deliver_checkout = Mock()
     installer.seed_system = Mock()
-    probe_output.side_effect = [disk_usage(), SIGNATURES, PARTITIONS, "/nix/store/other"]
-    with pytest.raises(ValueError, match="profile differs"):
+    probe_output.side_effect = [disk_usage(), SIGNATURES, PARTITIONS] * 2 + ["/nix/store/other"]
+    with pytest.raises(installer.InterruptedInstallError, match="profile differs"):
         confirm(system="/nix/store/system")
     installer.deliver_checkout.assert_not_called()
     installer.seed_system.assert_not_called()
@@ -187,6 +196,10 @@ def test_lowercase_erase_cancels_at_minimum_size(confirm, tmp_path, monkeypatch,
         summary = capsys.readouterr().out
         for value in (str(tmp_path / "disk"), "Example SSD", "SN123", "84.0 GiB"):
             assert value in summary
+        assert "/dev/mock1  32.00 GiB  part  ext4" in summary
+        assert "main abc123" in summary
+        assert "Headless" in summary
+        assert "Hibernation on" in summary
         return "erase"
 
     monkeypatch.setattr("builtins.input", answer)
@@ -195,28 +208,39 @@ def test_lowercase_erase_cancels_at_minimum_size(confirm, tmp_path, monkeypatch,
 
 
 @pytest.mark.parametrize(
-    "change,usage,report,message",
+    "change,usage,report,message,signatures",
     [
-        ({"disk-seq": 2}, disk_usage(), PARTITIONS, "identity changed"),
-        ({}, disk_usage(part_fs="zfs_member"), PARTITIONS, "LVM or ZFS member"),
-        ({}, disk_usage(disk_fs="linux_raid_member"), PARTITIONS, "RAID member"),
-        ({}, disk_usage(part_fs="btrfs"), BTRFS, "Btrfs"),
-        ({}, disk_usage(), CONFLICT, "atlas-luks"),
+        ({"disk-seq": 2}, disk_usage(), PARTITIONS, "identity changed", SIGNATURES),
+        ({}, disk_usage(start=4096), PARTITIONS, "layout differs", SIGNATURES),
+        ({}, disk_usage(), PARTITIONS, "layout differs", SIGNATURES.replace("original", "new")),
+        ({}, disk_usage(part_fs="zfs_member"), PARTITIONS, "LVM or ZFS member", SIGNATURES),
+        ({}, disk_usage(disk_fs="linux_raid_member"), PARTITIONS, "RAID member", SIGNATURES),
+        ({}, disk_usage(part_fs="btrfs"), BTRFS, "Btrfs", SIGNATURES),
+        ({}, disk_usage(), CONFLICT, "atlas-luks", SIGNATURES),
     ],
-    ids=["drive-replaced", "joined-pool", "joined-raid", "joined-btrfs", "label-conflict"],
+    ids=[
+        "drive-replaced",
+        "moved-partition",
+        "changed-uuid",
+        "joined-pool",
+        "joined-raid",
+        "joined-btrfs",
+        "label-conflict",
+    ],
 )
 def test_target_rechecked_after_confirmation(
-    installer, confirm, monkeypatch, probe_output, change, usage, report, message
+    installer, confirm, monkeypatch, probe_output, change, usage, report, message, signatures
 ):
     def unlock(*args):
         installer.block_devices.return_value[0].update(change)
-        probe_output.side_effect = [usage, SIGNATURES, report]
+        probe_output.side_effect = [usage, signatures, report]
         return "disk fixture"
 
     monkeypatch.setattr("builtins.input", lambda _: "ERASE")
     installer.confirmed_secret.side_effect = unlock
     with pytest.raises(ValueError, match=message):
         confirm()
+    assert any("DEVICE,TYPE,UUID,OFFSET" in call.args for call in probe_output.call_args_list)
 
 
 def test_rejects_passphrase_interpreted_as_echo_options(installer, confirm, monkeypatch):

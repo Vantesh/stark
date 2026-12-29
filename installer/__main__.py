@@ -11,8 +11,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
-import warnings
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager, suppress
 from pathlib import Path
 from typing import TypedDict
 
@@ -29,9 +28,31 @@ TARGET = Path("/run/stark-install")
 run = ui.run
 
 
+class Device(TypedDict):
+    path: str
+    size: int
+    type: str
+    fstype: str | None
+
+
+class Signature(TypedDict):
+    device: str
+    type: str
+    uuid: str | None
+    offset: str
+
+
 Disk = TypedDict(
     "Disk",
-    {"size": int, "model": str | None, "serial": str | None, "maj:min": str, "disk-seq": int},
+    {
+        "size": int,
+        "model": str | None,
+        "serial": str | None,
+        "maj:min": str,
+        "disk-seq": int,
+        "devices": list[Device],
+        "signatures": list[Signature],
+    },
 )
 
 
@@ -101,8 +122,8 @@ def block_devices(columns: str, *devices: Path):
 
 
 def check_disk_usage(disk: Path):
-    columns = "PATH,TYPE,FSTYPE,MOUNTPOINTS"
-    devices = json.loads(seed.output("sudo", "lsblk", "-Jlp", "-o", columns, disk))
+    columns = "PATH,TYPE,FSTYPE,MOUNTPOINTS,SIZE,START,PARTUUID,UUID,PARTLABEL"
+    devices = json.loads(seed.output("sudo", "lsblk", "-Jblp", "-o", columns, disk))
     usage = devices.get("blockdevices") if isinstance(devices, dict) else None
     if not isinstance(usage, list) or not usage:
         raise ValueError("Cannot determine target disk usage.")
@@ -111,6 +132,8 @@ def check_disk_usage(disk: Path):
             not isinstance(node, dict)
             or not isinstance(node.get("path"), str)
             or not node["path"].startswith("/dev/")
+            or not isinstance(node.get("size"), int)
+            or (node.get("type") == "part" and node.get("start") is None)
             or not isinstance(node.get("mountpoints"), list)
             or "fstype" not in node
             or not isinstance(node["fstype"], str | None)
@@ -120,10 +143,14 @@ def check_disk_usage(disk: Path):
         mounted = any(mount is not None for mount in node["mountpoints"])
         if node.get("type") != expected_type or mounted:
             raise ValueError("The target has mounts, active swap or dependent devices.")
+    return usage, check_signatures(usage)
+
+
+def check_signatures(usage: list[Device]):
     # Probe past stale udev data for storage shared with other drives.
     paths = [node["path"] for node in usage]
     report = json.loads(
-        seed.output("sudo", "wipefs", "--json", "--output", "DEVICE,TYPE", "--", *paths)
+        seed.output("sudo", "wipefs", "--json", "--output", "DEVICE,TYPE,UUID,OFFSET", "--", *paths)
     )
     signatures = report.get("signatures") if isinstance(report, dict) else None
     if not isinstance(signatures, list) or any(
@@ -154,6 +181,7 @@ def check_disk_usage(disk: Path):
             raise ValueError("Cannot verify the Btrfs superblock.")
         if re.findall(r"^num_devices[ \t]+(.+)$", info, re.MULTILINE) != ["1"]:
             raise ValueError("The target must use single-device Btrfs.")
+    return signatures
 
 
 def check_target(disk: Path, minimum_gib: int = 0) -> Disk:
@@ -163,10 +191,10 @@ def check_target(disk: Path, minimum_gib: int = 0) -> Disk:
     identity = devices[0]
     if identity["size"] < minimum_gib * GIB:
         raise ValueError(f"This encrypted layout requires a drive of at least {minimum_gib} GiB.")
-    check_disk_usage(disk)
     if not identity["maj:min"] or not identity["disk-seq"]:
         raise ValueError("Cannot identify target disk.")
-    return identity
+    usage, signatures = check_disk_usage(disk)
+    return {**identity, "devices": usage, "signatures": signatures}
 
 
 def preferred_alias(device: Path, aliases: dict[str, Path]) -> Path:
@@ -218,16 +246,12 @@ def choose_disk():
         candidates.append((disk, identity))
     if ui.screen:
         options = [describe_disk(path.resolve(), info) for path, info in candidates]
-        index = int(
-            ui.screen.ask(
-                "2. Storage",
-                "Choose the drive to erase. You will review its partitions next.\n"
-                if candidates
-                else "No eligible drives. Go back and reopen Storage to rescan.\n",
-                choices=rejected + options + ["Back"],
-                disabled=len(rejected),
-            )
-        ) - len(rejected)
+        prompt = (
+            "Choose the drive to erase. You will review its partitions next."
+            if candidates
+            else "No eligible drives. Go back and reopen Storage to rescan."
+        )
+        index = ui.choice("2. Storage", "\n".join([prompt, *rejected, ""]), [*options, "Back"])
         if index == len(candidates):
             raise BackError
         return candidates[index]
@@ -237,12 +261,7 @@ def choose_disk():
         print(f"{i}. {describe_disk(*item)}")
     if not candidates:
         raise ValueError("No eligible whole drives with a persistent ID.")
-    selection = input("Choose the drive (number, q to cancel): ")
-    if selection.lower() == "q":
-        raise ValueError("Installation cancelled.")
-    if not re.fullmatch("[0-9]+", selection) or not 1 <= int(selection) <= len(candidates):
-        raise ValueError("Invalid drive selection.")
-    return candidates[int(selection) - 1]
+    return candidates[ui.number_input("Choose the drive", len(candidates))]
 
 
 def describe_disk(disk: Path, identity: Disk):
@@ -255,7 +274,9 @@ def recheck_target(identity: Disk, plan: Plan):
     check_storage_name_conflicts()
     disk = Path(plan["target"])
     if check_target(disk, plan["sizesGiB"]["minimum"]) != identity:
-        raise ValueError("Disk identity changed; cancelling.")
+        raise ValueError(
+            "Disk identity changed or layout differs. Select and review the drive again."
+        )
     labels = plan["labels"].values()
     partitions = json.loads(seed.output("lsblk", "-Jlp", "-o", "PATH,PKNAME,PARTLABEL"))
     target = str(disk.resolve())
@@ -299,50 +320,54 @@ def validate_plan(disk: Path, plan: Plan):
         raise ValueError("Missing installation mounts")
 
 
+def disk_layout(identity: Disk) -> str:
+    layout = []
+    for item in identity["devices"]:
+        types = {
+            s["type"] for s in identity["signatures"] if s.get("device") == Path(item["path"]).name
+        }
+        if item["fstype"]:
+            types.add(item["fstype"])
+        layout.append(
+            f"{item['path']}  {item['size'] / GIB:.2f} GiB  {item['type']}  {', '.join(sorted(types))}"
+        )
+    return "\n".join(layout)
+
+
 def confirm_target(host: str, identity: Disk, plan: Plan, checkout: Path):
     disk = Path(plan["target"])
     esp, swap = plan["sizesGiB"]["esp"], plan["sizesGiB"]["swap"]
+    revision = seed.output("git", "-C", checkout, "rev-parse", "--short", "HEAD")
+    review = (
+        f"System    {host}  ·  {plan['user']}  ·  main {revision}\n"
+        f"          {'Desktop' if plan['desktop'] else 'Headless'}  ·  Hibernation "
+        f"{'on' if plan['hibernate'] else 'off'}\n\n"
+        f"Target    {describe_disk(disk, identity)}\n"
+        "          All partitions and snapshots will be erased.\n\n"
+        f"Layout    EFI {esp} GiB · Encrypted swap {swap} GiB · Remaining Btrfs\n"
+        f"\nExisting partitions\n{disk_layout(identity)}"
+    )
     if ui.screen:
-        layout = seed.output("lsblk", "-nr", "-o", "NAME,SIZE,TYPE,FSTYPE", disk)
-        revision = seed.output("git", "-C", checkout, "rev-parse", "--short", "HEAD")
-        review = (
-            f"System    {host}  ·  {plan['user']}  ·  main {revision}\n"
-            f"          {'Desktop' if plan['desktop'] else 'Headless'}  ·  Hibernation "
-            f"{'on' if plan['hibernate'] else 'off'}\n\n"
-            f"Target    {describe_disk(disk, identity)}\n"
-            "          All partitions and snapshots will be erased.\n\n"
-            f"Layout    EFI {esp} GiB · Encrypted swap {swap} GiB · Remaining Btrfs\n"
-            f"\nExisting partitions\n{layout}"
-        )
         ui.screen.ask(
             "3. Check the system and drive",
             review,
             choices=["Continue to login and disk passwords"],
         )
-        hashed = prompt_password(plan["user"])
-        passphrase = disk_password()
-        if (
-            ui.screen.ask("5. Type ERASE to erase this drive and install", review, danger=True)
-            != "ERASE"
-        ):
-            raise BackError("Confirmation did not match ERASE. Drive unchanged.")
-        return hashed, passphrase
+    else:
+        ui.heading("Fresh installation")
+        print(review)
     hashed = prompt_password(plan["user"])
-    ui.heading("Fresh installation")
-    ui.fields(
-        Host=host,
-        Drive=disk,
-        Model=identity["model"] or "unknown",
-        Serial=identity["serial"] or "unknown",
-        Size=f"{identity['size'] / GIB:.1f} GiB",
-        EFI=f"{esp} GiB",
-        Swap=f"{swap} GiB encrypted",
-        Btrfs="remaining space",
+    passphrase = disk_password() if ui.screen else None
+    answer = (
+        ui.screen.ask("5. Type ERASE to erase this drive and install", review, danger=True)
+        if ui.screen
+        else input(f"Type ERASE to erase {disk}: ")
     )
-    print("This will erase the entire disk.")
-    if input(f"Type ERASE to erase {disk}: ") != "ERASE":
+    if answer != "ERASE":
+        if ui.screen:
+            raise BackError("Confirmation did not match ERASE. Drive unchanged.")
         raise ValueError("Installation cancelled.")
-    return hashed, None
+    return hashed, passphrase or disk_password()
 
 
 def archive_source(checkout: Path | str) -> Path:
@@ -444,35 +469,15 @@ def evaluate(source: Path, host: str, disk: Path) -> Plan:
 
 
 def confirmed_secret(title: str, limit: int) -> str:
-    if ui.screen:
-        error = "Enter a value, then confirm it on the next screen."
-        while True:
-            password = ui.screen.ask(f"4. {title}", error, secret=True)
-            if (
-                not password
-                or len(password.encode()) > limit
-                or any(c in password for c in "\0\n\r")
-            ):
-                error = f"Enter a single line of 1–{limit} bytes."
-            elif password == ui.screen.ask(
-                f"4. {title}", "Enter the same value again to confirm.", secret=True
-            ):
-                return password
-            else:
-                error = "Passwords differ. Try again."
-    print(title, flush=True)
-    with warnings.catch_warnings():
-        warnings.simplefilter("error", getpass.GetPassWarning)
-        while True:
-            password = getpass.getpass("Password: ")
-            if not password or any(c in password for c in "\0\n\r"):
-                print("Enter a non-empty, single-line password.")
-            elif len(password.encode()) > limit:
-                print(f"The maximum password length is {limit} bytes.")
-            elif password != getpass.getpass("Confirm password: "):
-                print("Passwords differ. Try again.")
-            else:
-                return password
+    message = "Enter a value, then confirm it."
+    while True:
+        password = ui.secret(title, message)
+        if not password or len(password.encode()) > limit or any(c in password for c in "\0\n\r"):
+            message = f"Enter a single line of 1–{limit} bytes."
+        elif password == ui.secret(title, "Enter the same value again to confirm.", confirm=True):
+            return password
+        else:
+            message = "Passwords differ. Try again."
 
 
 def prompt_password(account: str) -> str:
@@ -481,7 +486,10 @@ def prompt_password(account: str) -> str:
         511,
     )
     hashed = subprocess.check_output(
-        ["mkpasswd", "--method=yescrypt", "--stdin"], input=password + "\n", text=True
+        ["mkpasswd", "--method=yescrypt", "--stdin"],
+        input=password + "\n",
+        text=True,
+        stderr=subprocess.DEVNULL,
     ).strip()
     return seed.login_hash(hashed)
 
@@ -489,6 +497,7 @@ def prompt_password(account: str) -> str:
 def install(host: str, disk: Path, identity: Disk):
     host_dir = Path("hosts") / host
     with (
+        ExitStack() as safety,
         checkout_archive(host_dir) as (source, checkout, generated),
         tempfile.TemporaryDirectory() as temp,
     ):
@@ -509,7 +518,14 @@ def install(host: str, disk: Path, identity: Disk):
         ui.heading("Prepare Disko tools")
         prepare_tools(plan, source, nix_config, Path(temp) / "result")
         hashed, passphrase = confirm_target(host, identity, plan, checkout)
-        prepare_storage(identity, plan, passphrase)
+        ui.heading("Encrypt and mount")
+        ui.note("Recheck drive identity, signatures and conflicting labels")
+        check_install_prerequisites()
+        recheck_target(identity, plan)
+        run("sudo", "mkdir", "-m", "0700", TARGET)
+        # Stay inside the destructive phase through checkout and tool cleanup.
+        safety.enter_context(interrupted_install())
+        format_storage(identity, plan, passphrase)
         ui.heading("Build and install on the SSD")
         ui.note("No more prompts expected. This can take a while.")
         install_system(TARGET, plan, nix_config)
@@ -517,22 +533,13 @@ def install(host: str, disk: Path, identity: Disk):
         deliver_checkout(TARGET, user, checkout, home / destination)
         ui.heading("Accounts and persistence")
         seed_system(TARGET, plan, source, hashed)
-        if ui.screen:
-            message = f"{host}  ·  {user}  ·  ~/{destination}\n"
-            if generated:
-                message += f"Commit the staged {host_dir}/ on first boot.\n"
-            ui.screen.call_from_thread(
-                ui.screen.finish,
-                "Installation complete",
-                message + "\nRun sudo reboot and remove the USB. Unlock with your LUKS passphrase.",
-                0,
-            )
-            return
-        ui.heading(f"Installation complete  {ui.elapsed()}")
-        ui.fields(Host=host, Login=user, Checkout=f"~/{destination}")
-        if generated:
-            print(f"{host_dir}/ is staged in the installed checkout. Commit it when ready.")
-        print("Remove the USB when restarting. Reboot when ready: sudo reboot")
+    message = f"{host}  ·  {user}  ·  ~/{destination}\n"
+    if generated:
+        message += f"Commit the staged {host_dir}/ on first boot.\n"
+    ui.finish(
+        "Installation complete",
+        message + "\nRun sudo reboot and remove the USB. Unlock with your LUKS passphrase.",
+    )
 
 
 def check_ancestry(device: str | Path, types: list[str], label: str, identity: Disk):
@@ -569,34 +576,39 @@ def disk_password():
     return passphrase
 
 
-def prepare_storage(identity: Disk, plan: Plan, passphrase: str | None = None):
-    ui.heading("Encrypt and mount")
-    passphrase = passphrase or disk_password()
-    ui.note("Recheck drive identity, signatures and conflicting labels")
-    check_install_prerequisites()
-    recheck_target(identity, plan)
-    run("sudo", "mkdir", "-m", "0700", TARGET)
+class InterruptedInstallError(Exception):
+    pass
+
+
+def format_storage(identity: Disk, plan: Plan, passphrase: str):
+    # Supply Disko's two reads without pausing between the ancestry check and luksFormat.
+    run(
+        "sudo",
+        "-n",
+        "env",
+        f"STARK_DISK={identity['maj:min']}:{identity['disk-seq']}",
+        plan["script"],
+        "--yes-wipe-all-disks",
+        stdin=(passphrase + "\n") * 2,
+    )
+    ui.note("Verify mounts, encrypted pool and active swap")
+    verify_mounts(TARGET, identity, plan["labels"], plan["manifest"]["mounts"])
+    ui.note("Storage ready, swap active")
+
+
+@contextmanager
+def interrupted_install():
     try:
-        if ui.screen:
-            ui.screen.destructive = True
-        # Supply Disko's two reads without pausing between the ancestry check and luksFormat.
-        run(
-            "sudo",
-            "-n",
-            "env",
-            f"STARK_DISK={identity['maj:min']}:{identity['disk-seq']}",
-            plan["script"],
-            "--yes-wipe-all-disks",
-            stdin=(passphrase + "\n") * 2,
-        )
-        ui.note("Verify mounts, encrypted pool and active swap")
-        verify_mounts(TARGET, identity, plan["labels"], plan["manifest"]["mounts"])
-        ui.note("Storage ready, swap active")
-    except (Exception, KeyboardInterrupt):
+        yield
+    except (Exception, KeyboardInterrupt) as error:
         # rmdir only succeeds if Disko left an empty, unmounted directory.
-        subprocess.run(["sudo", "rmdir", TARGET], check=False, stderr=subprocess.DEVNULL)
-        ui.note("Storage preparation incomplete. The disk may have been formatted.")
-        raise
+        with suppress(OSError):
+            subprocess.run(["sudo", "-n", "rmdir", TARGET], check=False, stderr=subprocess.DEVNULL)
+        raise InterruptedInstallError(
+            f"{ui.current}: {ui.explain(error)}\n"
+            "The disk may have been formatted. Do not retry.\n"
+            "See docs/recovery.md · Interrupted installation."
+        ) from error
 
 
 def install_system(target: Path, plan: Plan, nix_config: str):
@@ -673,51 +685,58 @@ def parse_args(hosts: list[str]):
 
 
 def choose_host(hosts: list[str]):
-    ui.heading("Choose a host")
-    for i, host in enumerate(hosts, 1):
-        print(f"  {i}. {host}")
-    choice = input("Host number, n for a new host, q to cancel: ")
-    if choice == "n":
-        host = input("Hostname: ")
-        create_host(host)
-        return host
-    if choice == "q":
-        raise ValueError("Installation cancelled.")
-    if not choice.isdecimal() or not 1 <= int(choice) <= len(hosts):
-        raise ValueError("Invalid host selection.")
-    return hosts[int(choice) - 1]
-
-
-def select_configuration(app: Installer) -> str:
-    hosts = saved_hosts()
-    choice = app.ask(
-        "1. Configuration",
-        "Create a host for this hardware or use a saved configuration.\n",
-        choices=["New machine", *hosts],
-    )
-    if choice != "0":
-        return hosts[int(choice) - 1]
-
-    name = app.ask("New hostname", "Use lowercase letters, digits and hyphens.")
-    environment = app.ask(
+    if ui.screen:
+        choice = ui.choice(
+            "1. Configuration",
+            "Create a host for this hardware or use a saved configuration.\n",
+            ["New machine", *hosts],
+        )
+        if choice:
+            return hosts[choice - 1]
+        name = ui.screen.ask("New hostname", "Use lowercase letters, digits and hyphens.")
+    else:
+        ui.heading("Choose a host")
+        for i, host in enumerate(hosts, 1):
+            print(f"  {i}. {host}")
+        answer = input("Host number, n for a new host, q to cancel: ")
+        if answer == "q":
+            raise ValueError("Installation cancelled.")
+        if answer != "n":
+            if not answer.isdecimal() or not 1 <= int(answer) <= len(hosts):
+                raise ValueError("Invalid host selection.")
+            return hosts[int(answer) - 1]
+        name = input("Hostname: ")
+    environment = ui.choice(
         "Environment",
-        f"Choose how you will use {name}.\n",
+        "Choose how you will use this machine.\n",
         choices=[
             "Desktop    Graphical session and CLI tools",
             "Headless   CLI tools only",
         ],
     )
-    hibernation = app.ask(
+    hibernation = ui.choice(
         "Hibernation",
-        f"Choose swap size for {name}. This creates the host configuration.\n",
+        "Choose swap size. This creates the host configuration.\n",
         choices=[
             "Off   Swap capped at 8 GiB",
             "On    Reserve RAM-sized swap for hibernation",
         ],
     )
     ui.heading("Generate hardware configuration")
-    create_host(name, desktop=environment == "0", hibernate=hibernation == "1")
+    create_host(name, desktop=environment == 0, hibernate=hibernation == 1)
     return name
+
+
+INSTALL_ERRORS = (
+    ValueError,
+    OSError,
+    subprocess.SubprocessError,
+    tarfile.TarError,
+    KeyError,
+    TypeError,
+    IndexError,
+    getpass.GetPassWarning,
+)
 
 
 def interactive(app: Installer, host: str | None):
@@ -747,7 +766,7 @@ def interactive(app: Installer, host: str | None):
         error = ""
         try:
             if choice == "0":
-                host = select_configuration(app)
+                host = choose_host(saved_hosts())
             elif choice == "1":
                 ui.heading("Inspect drives")
                 drive = choose_disk()
@@ -760,25 +779,11 @@ def interactive(app: Installer, host: str | None):
                 error = "Select a configuration and drive first.\n"
         except BackError as exc:
             error = str(exc)
-        except (
-            ValueError,
-            OSError,
-            subprocess.SubprocessError,
-            tarfile.TarError,
-            KeyError,
-            TypeError,
-            IndexError,
-        ) as exc:
+        except InterruptedInstallError as exc:
+            ui.finish("Installation interrupted", str(exc), 1)
+            return
+        except INSTALL_ERRORS as exc:
             error = f"{ui.current}: {ui.explain(exc)}\n"
-            if app.destructive:
-                app.call_from_thread(
-                    app.finish,
-                    "Installation interrupted",
-                    error
-                    + "The disk may have been formatted. Do not retry.\nSee docs/recovery.md · Interrupted installation.",
-                    1,
-                )
-                return
 
 
 def main():
@@ -816,24 +821,15 @@ def main():
 
 def cli():
     try:
-        try:
-            main()
-        except ValueError as error:
-            if str(error) == "Installation cancelled.":
-                sys.exit("Installation cancelled. Drive unchanged.")
-            ui.failure(error)
-            sys.exit(1)
-        except (
-            getpass.GetPassWarning,
-            KeyError,
-            IndexError,
-            TypeError,
-            OSError,
-            subprocess.SubprocessError,
-            tarfile.TarError,
-        ) as error:
-            ui.failure(error)
-            sys.exit(1)
+        main()
+    except InterruptedInstallError as error:
+        ui.finish("Installation interrupted", str(error), 1)
+        sys.exit(1)
+    except INSTALL_ERRORS as error:
+        if str(error) == "Installation cancelled.":
+            sys.exit("Installation cancelled. Drive unchanged.")
+        ui.finish("Failed", f"{ui.current}: {ui.explain(error)}", 1)
+        sys.exit(1)
     except (EOFError, KeyboardInterrupt):
         sys.exit(f"\nStopped: {ui.current}  {ui.elapsed()}")
 

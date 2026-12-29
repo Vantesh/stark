@@ -126,12 +126,8 @@ def test_install_rejects_changed_identity(installer, saved_host, monkeypatch):
         installer.main()
 
 
-def test_generate_host_stops_before_installation(installer, saved_host, monkeypatch, capsys):
-    monkeypatch.setattr(installer, "ROOT", Path.cwd())
-    monkeypatch.setattr("sys.argv", ["install", "--generate", "atlas"])
-    monkeypatch.setattr(
-        installer, "check_install_prerequisites", lambda: pytest.fail("Started installation")
-    )
+@pytest.fixture
+def hardware(installer, saved_host, monkeypatch):
     output = installer.seed.output
 
     def generate(*args):
@@ -142,14 +138,38 @@ def test_generate_host_stops_before_installation(installer, saved_host, monkeypa
         return output(*args)
 
     monkeypatch.setattr(installer.seed, "output", generate)
+
+
+def test_select_host(installer, hardware, monkeypatch):
+    answers = iter(["1", "n", "friday", "2", "2", "0"])
+    monkeypatch.setattr("builtins.input", lambda _: next(answers))
+    hosts = installer.saved_hosts()
+    assert installer.choose_host(hosts) == "orion"
+    assert installer.choose_host(hosts) == "friday"
+    config = Path("hosts/friday/default.nix").read_text()
+    assert "../../modules/desktop" not in config
+    assert "AllowHibernation = true;" in config
+    with pytest.raises(ValueError, match="Invalid host"):
+        installer.choose_host(hosts)
+
+
+def test_generate_host_stops_before_installation(installer, hardware, monkeypatch, capsys):
+    monkeypatch.setattr(installer, "ROOT", Path.cwd())
+    monkeypatch.setattr("sys.argv", ["install", "--generate", "atlas"])
+    monkeypatch.setattr(
+        installer, "check_install_prerequisites", lambda: pytest.fail("Started installation")
+    )
     installer.main()
     assert "nix run . -- --local . --host atlas" in capsys.readouterr().out
-    assert output("git", "ls-files", "hosts/atlas").splitlines() == [
+    assert installer.seed.output("git", "ls-files", "hosts/atlas").splitlines() == [
         "hosts/atlas/default.nix",
         "hosts/atlas/hardware.nix",
         "hosts/atlas/persist.json",
     ]
     assert valid_host(Path("hosts/atlas"))
+    config = Path("hosts/atlas/default.nix").read_text()
+    assert "../../modules/desktop" in config
+    assert "AllowHibernation" not in config
     assert json.loads(Path("hosts/atlas/persist.json").read_text()) == {
         "directories": {},
         "files": {},

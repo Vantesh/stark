@@ -77,7 +77,7 @@ def test_invalid_selection_never_picks_the_only_drive(installer, monkeypatch, an
     installer.block_devices = lambda *_: [{"name": "/dev/a", "type": "disk"}]
     installer.check_target = lambda _: {"size": 1, "model": "SSD", "serial": "123"}
     monkeypatch.setattr("builtins.input", lambda _: answer)
-    with pytest.raises(ValueError, match="Invalid drive selection"):
+    with pytest.raises(ValueError, match="Invalid selection"):
         installer.choose_disk()
 
 

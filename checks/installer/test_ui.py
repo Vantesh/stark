@@ -56,7 +56,7 @@ async def test_review_requires_exact_confirmation(installer, monkeypatch, tmp_pa
         result.append(
             installer.confirm_target(
                 "lab",
-                {"size": 100 * installer.GIB, "model": "SSD", "serial": "123"},
+                {"size": 100 * installer.GIB, "model": "SSD", "serial": "123", "devices": []},
                 plan,
                 tmp_path,
             )
@@ -69,12 +69,15 @@ async def test_review_requires_exact_confirmation(installer, monkeypatch, tmp_pa
         await pilot.pause()
         await pilot.press("enter", "x", "enter", "y", "enter")
         assert not result
-        await pilot.press("x", "enter", "x", "enter")
+        await pilot.press("x", "f2", "escape", "y", "home", "shift+end", "ctrl+x")
+        assert app.entry.value == "xy"
+        assert not app.clipboard
+        await pilot.press("enter", "x", "y", "enter")
         assert "ERASE" in str(app.title_line.content)
         assert "123" in str(app.details.content)
         assert "main cloned-main" in str(app.details.content)
         await pilot.press(*confirmation, "enter")
-        assert result == ([("hash", "x")] if confirmation == "ERASE" else [])
+        assert result == ([("hash", "xy")] if confirmation == "ERASE" else [])
 
 
 @pytest.mark.asyncio
@@ -91,20 +94,32 @@ async def test_back_from_drive_and_exit(installer, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_failure_after_formatting_blocks_retry(installer, monkeypatch):
+@pytest.mark.parametrize("plain", [False, True])
+async def test_failure_after_formatting_blocks_retry(installer, monkeypatch, capsys, plain):
     installer.choose_disk = lambda: (
         installer.Path("/dev/example"),
         {"model": "SSD", "serial": "123", "size": 100 * installer.GIB},
     )
-    app = Installer(lambda: installer.interactive(app, "atlas"))
-    monkeypatch.setattr(ui, "screen", app)
+    monkeypatch.setattr(subprocess, "run", lambda *args, **kwargs: None)
 
     def fail(*args):
-        app.destructive = True
-        ui.heading("Installing system")
-        raise ValueError("No space left")
+        with installer.interrupted_install():
+            ui.heading("Installing system")
+            raise ValueError("No space left")
 
     installer.install = fail
+    if plain:
+        installer.main = fail
+        with pytest.raises(SystemExit) as error:
+            installer.cli()
+        assert error.value.code == 1
+        output = capsys.readouterr().err
+        assert "No space left" in output
+        assert "Do not retry" in output
+        assert "docs/recovery.md" in output
+        return
+    app = Installer(lambda: installer.interactive(app, "atlas"))
+    monkeypatch.setattr(ui, "screen", app)
     async with app.run_test(size=(80, 24)) as pilot:
         await pilot.pause()
         await pilot.press("enter", "enter", "enter")
@@ -125,27 +140,21 @@ def test_command_output_is_live_and_failures_hide_arguments(installer, capfd):
     out, err = capfd.readouterr()
     assert "building" in out
     assert "no space left" in err
-    installer.ui.failure(failure.value)
+    installer.ui.finish("Failed", installer.ui.explain(failure.value), 1)
+    ui.run(
+        sys.executable,
+        "-c",
+        "import sys; print(input()); print(input(), file=sys.stderr)",
+        stdin="private-value\n" * 2,
+    )
     output, error = capfd.readouterr()
     assert "exit 1" in error
     assert "private-value" not in out + err + output + error
 
 
-def test_select_host(installer, monkeypatch):
-    hosts = ["atlas", "jarvis"]
-    answers = iter(["2", "n", "friday", "0"])
-    monkeypatch.setattr("builtins.input", lambda _: next(answers))
-    created = []
-    installer.create_host = created.append
-    assert installer.choose_host(hosts) == "jarvis"
-    assert installer.choose_host(hosts) == "friday"
-    assert created == ["friday"]
-    with pytest.raises(ValueError, match="Invalid host"):
-        installer.choose_host(hosts)
-
-
-def test_drive_summary_escapes_control_characters(installer, capsys):
-    installer.ui.fields(Model="SSD\nSerial  fake", Serial="demo\x1b[2J")
-    model, serial = capsys.readouterr().out.splitlines()
-    assert r"SSD\nSerial  fake" in model
-    assert r"demo\x1b[2J" in serial
+def test_drive_summary_escapes_control_characters(installer):
+    summary = installer.describe_disk(
+        "/dev/a", {"size": 1, "model": "SSD\nSerial  fake", "serial": "demo\x1b[2J"}
+    )
+    assert r"SSD\nSerial  fake" in summary
+    assert r"demo\x1b[2J" in summary

@@ -32,7 +32,6 @@
         luks.devices.cryptroot.keyFile = "/etc/testkey";
       };
     };
-    systemd.sleep.settings.Sleep.AllowHibernation = true;
     powerManagement.powerDownCommands = "systemctl --no-block stop backdoor.service";
     # The test driver's shell can disconnect across QEMU processes.
     powerManagement.resumeCommands = ''

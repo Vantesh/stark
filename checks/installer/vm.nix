@@ -33,6 +33,7 @@ let
           disko.devices.disk.main.device = lib.mkForce "/dev/disk/by-id/virtio-target";
           disko.devices.lvm_vg.pool.lvs.swap.size = "${toString ramGiB}G";
           networking.hostName = "atlas";
+          systemd.sleep.settings.Sleep.AllowHibernation = true;
           preservation.preserveAt."/persist".users.alice.directories = [
             {
               directory = ".config/example";
@@ -167,12 +168,17 @@ pkgs.testers.runNixOSTest {
             p.sendline("n")
             p.expect("Hostname:")
             p.sendline("atlas")
+            p.expect("Environment ")
+            p.sendline("1")
+            p.expect("Hibernation ")
+            p.sendline("2")
         else:
             p.sendline("1")
         p.expect(r"(\d+)\. " + target + " ")
         number = p.match[1]
         p.expect("Choose the drive")
         p.sendline(number)
+        p.expect_exact("Existing partitions")
         p.expect_exact("Set password (alice)")
         for _ in range(2):
             p.expect("[Pp]assword: ")

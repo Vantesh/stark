@@ -11,13 +11,20 @@ from textual.app import App, ComposeResult
 from textual.binding import Binding, BindingType
 from textual.containers import Vertical, VerticalScroll
 from textual.widgets import Input, OptionList, RichLog, Static
-from textual.widgets.option_list import Option
 
 from installer import ui
 
 
 class BackError(Exception):
     pass
+
+
+class Prompt(Input):
+    @override
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        if self.password and action in ("copy", "cut"):
+            return False
+        return super().check_action(action, parameters)
 
 
 class Installer(App[int]):
@@ -37,7 +44,6 @@ class Installer(App[int]):
     OptionList.single { dock: bottom; }
     OptionList > .option-list--option-highlighted, OptionList > .option-list--option-hover,
     Input > .input--cursor { background: ansi_default; color: ansi_default; text-style: bold reverse; }
-    OptionList > .option-list--option-disabled { color: ansi_default; text-style: dim; }
     Input, Input:focus { height: 3; margin: 0 2; border: round ansi_default; }
     #hint { margin: 1 0; }
     #details { height: auto; }
@@ -57,13 +63,12 @@ class Installer(App[int]):
         self.workflow = workflow
         self.answers: Queue[str | None] = Queue()
         self.waiting = False
-        self.destructive = False
         self.done = False
         self.status = 1
         self.title_line = Static(id="title", markup=False)
         self.details = Static(id="details", markup=False)
         self.menu = OptionList(markup=False)
-        self.entry = Input()
+        self.entry = Prompt(select_on_focus=False)
         self.logs = RichLog(max_lines=300, wrap=True, min_width=1)
         self.pending: deque[str] = deque(maxlen=300)
         self.hint = Static(id="hint", markup=False)
@@ -131,7 +136,6 @@ class Installer(App[int]):
         details: str,
         choices: list[str],
         secret: bool,
-        disabled: int,
         danger: bool,
         selected: int,
     ) -> None:
@@ -143,16 +147,14 @@ class Installer(App[int]):
         self.title_line.update(title)
         self.title_line.set_class(danger, "danger")
         self.details.update(details)
-        self.menu.clear_options()
-        for i, label in enumerate(choices):
-            self.menu.add_option(Option(Text(label), disabled=i < disabled))
+        self.menu.clear_options().add_options(choices)
         self.menu.display = bool(choices)
         self.menu.set_class(len(choices) == 1, "single")
         self.entry.display = not choices
         self.entry.password = secret
         self.entry.value = ""
         if choices:
-            self.menu.highlighted = max(disabled, selected)
+            self.menu.highlighted = selected
             self.menu.focus()
         else:
             self.entry.focus()
@@ -172,12 +174,11 @@ class Installer(App[int]):
         *,
         choices: list[str] | None = None,
         secret: bool = False,
-        disabled: int = 0,
         danger: bool = False,
         selected: int = 0,
     ) -> str:
         self.call_from_thread(
-            self.show_prompt, title, details, choices or [], secret, disabled, danger, selected
+            self.show_prompt, title, details, choices or [], secret, danger, selected
         )
         answer = self.answers.get()
         if answer is None:

@@ -103,8 +103,11 @@ assert
   installation.options.disko.devices.files == [ (toString ../modules/system/storage/disk.nix) ]
   || throw "Only the Stark layout can own Disko devices";
 assert
-  builtins.elem (toString ../modules/system/sudo.nix) installation.options.security.sudo-rs.enable.files
-  || throw "Keep modules/system/sudo.nix enabled to verify administrator access before installation.";
+  lib.all (module: builtins.elem (toString module) installation.options.assertions.files) [
+    ../modules/system/user.nix
+    ../modules/system/sudo.nix
+  ]
+  || throw "Keep modules/system/user.nix and sudo.nix enabled to verify login and administrator access.";
 assert main.device == disk && config.disko.rootMountPoint == rootMountPoint;
 assert config.environment.etc."stark/system-state.json".text == builtins.toJSON manifest;
 {
